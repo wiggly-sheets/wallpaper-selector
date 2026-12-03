@@ -13,6 +13,7 @@
 
   <p>
     <a href="https://github.com/wiggly-sheets/wallpaper-selector/actions"><img src="https://img.shields.io/github/actions/workflow/status/wiggly-sheets/wallpaper-selector/ci.yml?branch=main&label=build" alt="Build status" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/wiggly-sheets/wallpaper-selector?color=blue" alt="License" /></a>
     <a href="https://github.com/wiggly-sheets/wallpaper-selector/releases/latest"><img src="https://img.shields.io/github/v/release/wiggly-sheets/wallpaper-selector?label=latest" alt="Latest release" /></a>
   </p>
 
@@ -414,3 +415,8 @@ section of [CHANGELOG.md](CHANGELOG.md) for the released version. The
 [wiggly-sheets/homebrew-tap](https://github.com/wiggly-sheets/homebrew-tap)
 repository renders its own cask from its own template and follows the latest
 stable release, so a release needs no manual copy into the tap.
+
+## License
+
+Wallpaper Selector is released under the [MIT License](LICENSE).
+
