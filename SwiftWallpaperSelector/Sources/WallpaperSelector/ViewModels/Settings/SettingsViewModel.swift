@@ -89,7 +89,6 @@ final class SettingsViewModel: ObservableObject {
     /// promises it in the Settings window.
     @Published private(set) var wallpaperErrorMessage: String? = nil
 
-    @Published private(set) var currentThemeImages: [URL] = []
 
     /// The images of every configured folder. The pins of all folders are
     /// chosen from this list, not from the images of the active theme.
@@ -127,12 +126,6 @@ final class SettingsViewModel: ObservableObject {
         appState.$lastWallpaperError
             .sink { [weak self] error in
                 self?.wallpaperErrorMessage = error
-            }
-            .store(in: &cancellables)
-
-        appState.$currentThemeImages
-            .sink { [weak self] images in
-                self?.currentThemeImages = images
             }
             .store(in: &cancellables)
 
@@ -194,10 +187,6 @@ final class SettingsViewModel: ObservableObject {
     private func hasAppearanceTheme(_ themeID: String?) -> Bool {
         guard let themeID else { return false }
         return themes.contains { $0.id == themeID }
-    }
-
-    func save() {
-        appState.updateSettings { _ in }
     }
 
     /// Shows why a keyboard shortcut could not be registered.
@@ -350,10 +339,6 @@ final class SettingsViewModel: ObservableObject {
         return newPath + "/" + String(path.dropFirst(prefix.count))
     }
 
-    func editFolder(id: String, newPath: String) {
-        replaceFolder(oldPath: id, with: newPath)
-    }
-
 
     func addTheme(_ theme: Theme) {
         appState.updateSettings { settings in
@@ -361,17 +346,6 @@ final class SettingsViewModel: ObservableObject {
             var newSettings = settings
             newSettings.themes.append(theme)
             settings = newSettings
-        }
-    }
-
-    func editTheme(id: String, name: String? = nil, folderPaths: [String]? = nil,
-                   lightWallpaper: String? = nil, darkWallpaper: String? = nil) {
-        appState.updateSettings { settings in
-            guard let index = settings.themes.firstIndex(where: { $0.id == id }) else { return }
-            if let name { settings.themes[index].name = name }
-            if let folderPaths { settings.themes[index].folderPaths = folderPaths }
-            if let lightWallpaper { settings.themes[index].lightWallpaper = lightWallpaper }
-            if let darkWallpaper { settings.themes[index].darkWallpaper = darkWallpaper }
         }
     }
 
@@ -420,10 +394,6 @@ final class SettingsViewModel: ObservableObject {
         }
     }
 
-    func toggleMatchSystemAppearance() {
-        setMatchSystemAppearance(!matchSystemAppearance)
-    }
-
     /// Re-reads the Spaces. macOS has no notification for a new Space.
     func refreshSpaces() {
         spaces = SpaceInventory.spaces()
@@ -460,10 +430,6 @@ final class SettingsViewModel: ObservableObject {
             newSettings.allSpaces = enabled
             settings = newSettings
         }
-    }
-
-    func toggleAllSpaces() {
-        setAllSpaces(!allSpaces)
     }
 
 
@@ -565,33 +531,6 @@ final class SettingsViewModel: ObservableObject {
         }
     }
 
-    func setAppearanceThemeIDs(light: String?, dark: String?) {
-        appState.updateSettings { settings in
-            let themeIDs = Set(settings.themes.map(\.id))
-            settings.appearanceLightThemeID = light.flatMap { themeIDs.contains($0) ? $0 : nil }
-            settings.appearanceDarkThemeID = dark.flatMap { themeIDs.contains($0) ? $0 : nil }
-        }
-    }
-
-    func setAppearanceWallpapers(light: String?, dark: String?, forThemeID themeID: String?) {
-        appState.updateSettings { settings in
-            if let themeID {
-                guard let index = settings.themes.firstIndex(where: { $0.id == themeID }) else { return }
-                let theme = settings.themes[index]
-                settings.themes[index] = Theme(
-                    id: theme.id,
-                    name: theme.name,
-                    folderPaths: theme.folderPaths,
-                    lightWallpaper: light,
-                    darkWallpaper: dark
-                )
-            } else {
-                settings.allFoldersLightWallpaper = light
-                settings.allFoldersDarkWallpaper = dark
-            }
-        }
-    }
-
     /// Stores the appearance configuration of the Appearance sheet.
     ///
     /// The light pin belongs to the light appearance theme and the dark pin
@@ -658,10 +597,6 @@ final class SettingsViewModel: ObservableObject {
         } catch {
             settingsErrorMessage = error.localizedDescription
         }
-    }
-
-    func toggleLaunchAtLogin() {
-        setLaunchAtLogin(!launchAtLogin)
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -786,7 +721,6 @@ final class SettingsViewModel: ObservableObject {
         activeThemeID = settings.activeThemeID
 
         themeSource = currentThemeSource
-        currentThemeImages = appState.currentThemeImages
         allFolderImages = appState.allFolderImages
     }
 }

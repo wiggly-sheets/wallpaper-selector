@@ -316,7 +316,12 @@ final class SettingsViewModelTests: XCTestCase {
         )
         appState.updateSettings { $0.themes = [theme] }
 
-        viewModel.setAppearanceWallpapers(light: nil, dark: nil, forThemeID: theme.id)
+        viewModel.setAppearanceConfiguration(
+            lightThemeID: theme.id,
+            darkThemeID: theme.id,
+            lightWallpaper: nil,
+            darkWallpaper: nil
+        )
 
         XCTAssertNil(appState.settings.themes[0].lightWallpaper)
         XCTAssertNil(appState.settings.themes[0].darkWallpaper)
@@ -421,31 +426,26 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.isGlobalDarkPinDisabled)
 
         viewModel.addTheme(Theme(id: "light", name: "Light", folderPaths: []))
-        viewModel.setAppearanceThemeIDs(light: "light", dark: nil)
+        viewModel.setAppearanceConfiguration(
+            lightThemeID: "light",
+            darkThemeID: nil,
+            lightWallpaper: nil,
+            darkWallpaper: nil
+        )
 
         XCTAssertTrue(viewModel.isGlobalLightPinDisabled)
         XCTAssertFalse(viewModel.isGlobalDarkPinDisabled)
 
         viewModel.addTheme(Theme(id: "dark", name: "Dark", folderPaths: []))
-        viewModel.setAppearanceThemeIDs(light: nil, dark: "dark")
+        viewModel.setAppearanceConfiguration(
+            lightThemeID: nil,
+            darkThemeID: "dark",
+            lightWallpaper: nil,
+            darkWallpaper: nil
+        )
 
         XCTAssertTrue(viewModel.isGlobalDarkPinDisabled)
         XCTAssertFalse(viewModel.isGlobalLightPinDisabled)
-    }
-
-    /// The theme images are loaded by a separate task, so they arrive after the
-    /// settings change that requested them.
-    func testCurrentThemeImagesFollowTheAppState() async throws {
-        let folder = settingsContext.directory(named: "images")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let image = folder.appendingPathComponent("wallpaper.png")
-        try Data().write(to: image)
-
-        appState.updateSettings { $0.folderPaths = [folder.path] }
-
-        await waitForImages(viewModel.$currentThemeImages) { !$0.isEmpty }
-
-        XCTAssertEqual(viewModel.currentThemeImages, [image])
     }
 
     /// The README promises the wallpaper failures in the Settings window too.

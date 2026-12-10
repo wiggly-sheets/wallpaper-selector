@@ -6,9 +6,9 @@ struct WallpaperSelectorApp: App {
     @StateObject private var coordinator = AppCoordinator()
 
     var body: some Scene {
+        // MenuBarHost hosts Settings in its own window: a Settings scene does not open in an accessory app. This scene is a placeholder so the Cmd+, command below has a scene to attach to.
         Settings {
-            SettingsView()
-                .environmentObject(coordinator.settingsViewModel)
+            EmptyView()
         }
         .commands {
             CommandGroup(replacing: .appSettings) {
