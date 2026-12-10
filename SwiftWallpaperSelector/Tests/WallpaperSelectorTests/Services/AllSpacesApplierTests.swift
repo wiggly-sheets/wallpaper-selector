@@ -135,6 +135,74 @@ final class AllSpacesApplierTests: XCTestCase {
         )
     }
 
+    /// Rapid picks coalesce latest-wins: while one apply runs, a later
+    /// pick replaces the pick that waits, so the replaced pick never runs
+    /// and reports no result. Only the running apply and the latest
+    /// waiting apply reach the store, and each of them reports once.
+    @MainActor
+    func testRapidAppliesCoalesceToTheLatestPendingApply() async throws {
+        let storeURL = try writeStore()
+        let first = try writeWallpaper(named: "First.jpg")
+        let second = try writeWallpaper(named: "Second.jpg")
+        let third = try writeWallpaper(named: "Third.jpg")
+        let agent = FakeWallpaperAgent(storeURL: storeURL, firstRestartDelay: 0.3)
+
+        let applier = AllSpacesApplier(
+            storeURL: storeURL,
+            backupURL: backupURL,
+            agent: agent.wallpaperAgent
+        )
+
+        // The wallpaper the store held when each result was reported, in
+        // report order. A reported apply has written its wallpaper by then.
+        var reported: [URL] = []
+        var resultCount = 0
+        let secondResult = expectation(description: "the second apply was reported")
+        applier.onResult = { _ in
+            resultCount += 1
+            let store = WallpaperStore()
+            if store.holdsWallpaper(first, inStoreAt: storeURL) {
+                reported.append(first)
+            } else if store.holdsWallpaper(second, inStoreAt: storeURL) {
+                reported.append(second)
+            } else if store.holdsWallpaper(third, inStoreAt: storeURL) {
+                reported.append(third)
+            }
+            if resultCount == 2 {
+                secondResult.fulfill()
+            }
+        }
+
+        applier.apply(first)
+
+        // Wait until the first apply is running: its restart has begun,
+        // but the restart blocks, so the apply cannot have finished yet.
+        let deadline = Date().addingTimeInterval(5)
+        while agent.restartCount < 1 && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(
+            agent.restartCount, 1,
+            "The first apply must be running before the next picks come in"
+        )
+
+        applier.apply(second)
+        applier.apply(third)
+
+        await fulfillment(of: [secondResult], timeout: 10)
+        // Give a wrongly queued apply time to run and report as well.
+        try await Task.sleep(for: .milliseconds(500))
+
+        XCTAssertEqual(resultCount, 2, "The replaced apply must not report a result")
+        XCTAssertEqual(reported, [first, third])
+        XCTAssertEqual(agent.restartCount, 2)
+        let store = try WallpaperStore().read(at: storeURL)
+        XCTAssertEqual(
+            WallpaperStore().wallpaperURL(in: store)?.standardizedFileURL.path,
+            third.standardizedFileURL.path
+        )
+    }
+
     @MainActor
     func testTheBackupIsTakenOnceAndIsNeverOverwritten() async throws {
         let storeURL = try writeStore()
@@ -491,6 +559,9 @@ final class FakeWallpaperAgent: @unchecked Sendable {
     /// Whether the agent writes the store on every restart or only on the
     /// first one.
     private let everyRestart: Bool
+    /// How long the first restart blocks, so a test can make more picks
+    /// while the first apply is still running.
+    private let firstRestartDelay: TimeInterval
     /// Called when the agent wrote the store.
     private let onWrite: () -> Void
 
@@ -499,12 +570,14 @@ final class FakeWallpaperAgent: @unchecked Sendable {
         staleContent: Data? = nil,
         everyRestart: Bool = false,
         initiallyRunning: Bool = true,
+        firstRestartDelay: TimeInterval = 0,
         onWrite: @escaping () -> Void = {}
     ) {
         self.storeURL = storeURL
         self.staleContent = staleContent
         self.everyRestart = everyRestart
         self.running = initiallyRunning
+        self.firstRestartDelay = firstRestartDelay
         self.onWrite = onWrite
     }
 
@@ -537,8 +610,13 @@ final class FakeWallpaperAgent: @unchecked Sendable {
         lock.lock()
         running = false
         restartCount += 1
+        let isFirstRestart = restartCount == 1
         let next = identifier + 1
         lock.unlock()
+
+        if isFirstRestart {
+            Thread.sleep(forTimeInterval: firstRestartDelay)
+        }
 
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.03) { [self] in
             lock.lock()

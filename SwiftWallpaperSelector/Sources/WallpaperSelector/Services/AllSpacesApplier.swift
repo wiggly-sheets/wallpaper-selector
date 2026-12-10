@@ -132,6 +132,22 @@ class AllSpacesApplier {
     private let backupURL: URL
     private let agent: WallpaperAgent
 
+    /// The apply that waits to run, if any.
+    ///
+    /// Only one apply waits, because only one apply runs at a time. A new
+    /// apply replaces the waiting one, and the replaced apply never runs.
+    private var pendingWork: PendingApply?
+
+    /// Whether an apply is running, or its result is on the way to the main
+    /// actor and the waiting apply has not been taken yet.
+    private var isApplying = false
+
+    /// An apply that has not run yet.
+    private struct PendingApply {
+        let work: AllSpacesWork
+        let imageURL: URL
+    }
+
     /// The store and the agent have to be passed, so a test cannot write the
     /// store of macOS and kill the wallpaper agent of the user by accident.
     init(
@@ -149,6 +165,12 @@ class AllSpacesApplier {
     ///
     /// The call returns at once, because the work runs on the queue of the
     /// applier. The result is reported through `onResult` on the main actor.
+    ///
+    /// Rapid picks coalesce latest-wins: while an apply runs, a new pick
+    /// replaces the apply that waits, and only the latest waiting pick runs
+    /// after the running one. A replaced apply reports no result, because a
+    /// newer pick already replaced it and a failure report for it would
+    /// mislead the interface. The running apply always reports its result.
     func apply(_ imageURL: URL, pins: [String: URL] = [:], spaceIDs: [String] = []) {
         let work = AllSpacesWork(
             store: store,
@@ -158,11 +180,36 @@ class AllSpacesApplier {
             pins: pins,
             spaceIDs: spaceIDs
         )
+        // Superseded applies are dropped silently: this apply replaces any
+        // apply that has not started yet, and a newer pick already replaced
+        // the replaced one. Reporting a failure for it would mislead the
+        // interface, so it never runs and never reports.
+        pendingWork = PendingApply(work: work, imageURL: imageURL)
+        guard !isApplying else { return }
+        isApplying = true
+        runNextPending()
+    }
+
+    /// Runs the waiting apply, or stops when no apply waits.
+    ///
+    /// This runs on the main actor, like `apply(_:pins:spaceIDs:)`, so
+    /// taking the waiting apply and clearing `isApplying` cannot race a
+    /// new pick. The next waiting apply is taken only after the result of
+    /// the running one was reported, so results arrive in the order the
+    /// applies ran. A pick made from `onResult` itself waits in
+    /// `pendingWork` and is taken by the call after the report.
+    private func runNextPending() {
+        guard let pending = pendingWork else {
+            isApplying = false
+            return
+        }
+        pendingWork = nil
         Self.workQueue.async { [weak self] in
-            let result = work.run(imageURL)
+            let result = pending.work.run(pending.imageURL)
             Task { @MainActor in
                 guard let self else { return }
                 self.onResult?(result)
+                self.runNextPending()
             }
         }
     }
