@@ -164,7 +164,7 @@ struct PickerWindow: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 16)], spacing: 16) {
                                 ForEach(appState.currentThemeImages, id: \.self) { url in
                                     Button { appState.setWallpaper(url) } label: {
-                                        WallpaperThumbnail(imageURL: url)
+                                        RepositoryThumbnail(imageURL: url)
                                         .frame(width: 100, height: 100)
                                         .overlay(
                                             ZStack {
@@ -248,8 +248,8 @@ struct PickerWindow: View {
         let folders = appState.effectiveFolders
         if folders.isEmpty {
             return "Wallpaper Selector"
-        } else if folders.count == 1 {
-            return (folders.first! as NSString).lastPathComponent
+        } else if folders.count == 1, let folder = folders.first {
+            return (folder as NSString).lastPathComponent
         } else {
             return "\(folders.count) folders"
         }
@@ -299,45 +299,13 @@ struct ThemeSelectorPopup: View {
     }
 }
 
-struct WallpaperThumbnail: View {
-    let imageURL: URL
-
-    @State private var nsImage: NSImage?
-    @State private var isLoading = true
-
-    var body: some View {
-        Group {
-            if isLoading {
-                ProgressView()
-                    .frame(width: 100, height: 100)
-            } else if let image = nsImage {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 100, height: 100)
-            } else {
-                Color.secondary.opacity(0.1)
-                    .frame(width: 100, height: 100)
-            }
-        }
-        .task(id: imageURL) {
-            isLoading = true
-            let thumbnail = await WallpaperThumbnailRepository.shared.thumbnail(
-                for: imageURL,
-                maximumPixelSize: 240
-            )
-            guard !Task.isCancelled else { return }
-            nsImage = thumbnail.map { NSImage(cgImage: $0.image, size: .zero) }
-            isLoading = false
-        }
-    }
-}
-
-
 struct RotationDialog: View {
     @EnvironmentObject var settingsViewModel: SettingsViewModel
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
+
+    @State private var intervalMinutes: RotationInterval = .off
+    @State private var rotationAction: RotationAction = .shuffle
 
     var body: some View {
         VStack(spacing: 20) {
@@ -358,21 +326,20 @@ struct RotationDialog: View {
                     .font(.subheadline)
                     .foregroundColor(.secondary)
 
-                Picker("Interval", selection: $settingsViewModel.intervalMinutes) {
+                Picker("Interval", selection: $intervalMinutes) {
                     ForEach(RotationInterval.allCases, id: \.self) { interval in
                         Text(interval.label).tag(interval)
                     }
                 }
                 .pickerStyle(.menu)
                 .disabled(settingsViewModel.isRotationControlDisabled)
-                .onChange(of: settingsViewModel.intervalMinutes) { settingsViewModel.setInterval($0) }
 
                 Text("On Interval:")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .padding(.top, 4)
 
-                Picker("Action", selection: $settingsViewModel.rotationAction) {
+                Picker("Action", selection: $rotationAction) {
                     Group {
                         Text("Shuffle Wallpaper").tag(RotationAction.shuffle)
                         Text("Next Wallpaper").tag(RotationAction.next)
@@ -387,406 +354,34 @@ struct RotationDialog: View {
                     .disabled(settingsViewModel.themes.isEmpty)
                 }
                 .pickerStyle(.menu)
-                .disabled(settingsViewModel.intervalMinutes == .off || settingsViewModel.isRotationControlDisabled)
-                .onChange(of: settingsViewModel.rotationAction) { settingsViewModel.setRotationAction($0) }
+                .disabled(intervalMinutes == .off || settingsViewModel.isRotationControlDisabled)
             }
             .padding(.horizontal)
 
-            Button(action: {
-                appState.updateRotationSettings()
-                dismiss()
-            }) {
-                Text("OK")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .padding()
-    }
-}
+            HStack(spacing: 8) {
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.escape)
 
-/// The Appearance sheet of the main window.
-///
-/// The sheet has no fixed height: the body grows with its content and
-/// scrolls when it is longer, so the OK button always stays reachable.
-struct AppearanceSheet: View {
-    var body: some View {
-        AppearanceDialog()
-            .frame(width: 420)
-    }
-}
-
-struct AppearanceDialog: View {
-    @EnvironmentObject var settingsViewModel: SettingsViewModel
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var lightThemeID: String?
-    @State private var darkThemeID: String?
-    @State private var lightWallpaper: String?
-    @State private var darkWallpaper: String?
-
-    var body: some View {
-        VStack(spacing: 20) {
-            // The body scrolls, so a body that is longer than the sheet
-            // cannot push the OK button out of it. The button stays outside
-            // the scroll area, so it is always reachable.
-            ScrollView {
-                VStack(spacing: 20) {
-                    Text("Light & Dark Wallpaper")
-                        .font(.headline)
-
-                    Text("The light pin belongs to \"\(lightScopeName)\" and the dark pin to \"\(darkScopeName)\".")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-
-                    Divider()
-
-                    Toggle(isOn: $settingsViewModel.matchSystemAppearance) {
-                        Label("Match System Appearance", systemImage: "circle.lefthalf.filled")
-                    }
-                    .toggleStyle(.switch)
-                    .onChange(of: settingsViewModel.matchSystemAppearance) { newValue in
-                        settingsViewModel.setMatchSystemAppearance(newValue)
-                    }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                            Text("Light Theme")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-
-                            Picker("Light Theme", selection: $lightThemeID) {
-                                Text("None").tag(Optional<String>.none as String?)
-                                ForEach(settingsViewModel.themes) { theme in
-                                    Text(theme.displayName).tag(Optional(theme.id))
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .onChange(of: lightThemeID) { newValue in
-                                lightWallpaper = settingsViewModel.appearancePin(forThemeID: newValue, dark: false)
-                            }
-
-                            Text("Dark Theme")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-
-                            Picker("Dark Theme", selection: $darkThemeID) {
-                                Text("None").tag(Optional<String>.none as String?)
-                                ForEach(settingsViewModel.themes) { theme in
-                                    Text(theme.displayName).tag(Optional(theme.id))
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .onChange(of: darkThemeID) { newValue in
-                                darkWallpaper = settingsViewModel.appearancePin(forThemeID: newValue, dark: true)
-                            }
-
-                            Divider()
-
-                            Text("Optionally pin an exact image for each appearance.")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-
-                            HStack {
-                                Text("Light Wallpaper")
-                                Spacer()
-                                Menu {
-                                    Button("None") { lightWallpaper = nil }
-                                    Divider()
-                                    ForEach(settingsViewModel.appearancePinImages(forThemeID: lightThemeID), id: \.self) { url in
-                                        Button(action: { lightWallpaper = url.path }) {
-                                            Text(url.lastPathComponent)
-                                        }
-                                    }
-                                } label: {
-                                    Text(lightWallpaper == nil ? "None" : (lightWallpaper! as NSString).lastPathComponent)
-                                        .frame(minWidth: 120, alignment: .trailing)
-                                }
-                            }
-
-                            HStack {
-                                Text("Dark Wallpaper")
-                                Spacer()
-                                Menu {
-                                    Button("None") { darkWallpaper = nil }
-                                    Divider()
-                                    ForEach(settingsViewModel.appearancePinImages(forThemeID: darkThemeID), id: \.self) { url in
-                                        Button(action: { darkWallpaper = url.path }) {
-                                            Text(url.lastPathComponent)
-                                        }
-                                    }
-                                } label: {
-                                    Text(darkWallpaper == nil ? "None" : (darkWallpaper! as NSString).lastPathComponent)
-                                        .frame(minWidth: 120, alignment: .trailing)
-                                }
-                            }
-                    }
-                    .padding(.horizontal)
+                Button(action: save) {
+                    Text("OK")
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
             }
-            // The sheet grows with its body, but a body that is longer than
-            // the cap scrolls instead of pushing the OK button off the sheet.
-            .frame(minHeight: 220, maxHeight: 400)
-
-            Button(action: {
-                settingsViewModel.setAppearanceConfiguration(
-                    lightThemeID: lightThemeID,
-                    darkThemeID: darkThemeID,
-                    lightWallpaper: lightWallpaper,
-                    darkWallpaper: darkWallpaper
-                )
-                dismiss()
-            }) {
-                Text("OK")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
         }
         .padding()
         .onAppear {
-            lightThemeID = settingsViewModel.appearanceLightThemeID
-            darkThemeID = settingsViewModel.appearanceDarkThemeID
-            lightWallpaper = settingsViewModel.appearancePin(forThemeID: lightThemeID, dark: false)
-            darkWallpaper = settingsViewModel.appearancePin(forThemeID: darkThemeID, dark: true)
+            intervalMinutes = settingsViewModel.intervalMinutes
+            rotationAction = settingsViewModel.rotationAction
         }
     }
 
-    /// The name of the scope the light pin is stored in.
-    private var lightScopeName: String {
-        scopeName(forThemeID: lightThemeID)
-    }
-
-    /// The name of the scope the dark pin is stored in.
-    private var darkScopeName: String {
-        scopeName(forThemeID: darkThemeID)
-    }
-
-    private func scopeName(forThemeID themeID: String?) -> String {
-        guard let themeID,
-              let theme = settingsViewModel.themes.first(where: { $0.id == themeID }) else {
-            return "All Folders"
-        }
-        return theme.displayName
-    }
-}
-
-struct FoldersDialog: View {
-    @EnvironmentObject var settingsViewModel: SettingsViewModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var showingAddFolder = false
-    @State private var showingEditFolder = false
-    @State private var folderToEdit: String? = nil
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Folders")
-                    .font(.headline)
-                Spacer()
-                Button(action: { showingAddFolder = true }) {
-                    Image(systemName: "plus")
-                }
-                .buttonStyle(.borderless)
-            }
-            .padding()
-
-            Divider()
-
-            List {
-                ForEach(settingsViewModel.folderPaths, id: \.self) { path in
-                    HStack {
-                        Text((path as NSString).lastPathComponent)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer()
-                        Button(action: {
-                            folderToEdit = path
-                            showingEditFolder = true
-                        }) {
-                            Image(systemName: "pencil")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Edit folder")
-
-                        Button(action: {
-                            settingsViewModel.removeFolder(path)
-                        }) {
-                            Image(systemName: "minus.circle")
-                                .foregroundColor(.red)
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-            .listStyle(.plain)
-
-            Button(action: {
-                dismiss()
-            }) {
-                Text("Done")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .padding()
-        }
-        .frame(width: 400, height: 300)
-        .sheet(isPresented: $showingAddFolder) {
-            AddFolderView { path in
-                settingsViewModel.addFolder(path)
-            }
-        }
-        .sheet(isPresented: $showingEditFolder, onDismiss: { folderToEdit = nil }) {
-            if let folderToEdit = folderToEdit {
-                EditFolderView(
-                    folderPath: folderToEdit,
-                    onUpdate: { newPath in
-                        settingsViewModel.replaceFolder(oldPath: folderToEdit, with: newPath)
-                    }
-                )
-            }
-        }
-    }
-}
-
-struct ThemesDialog: View {
-    @EnvironmentObject var settingsViewModel: SettingsViewModel
-    @EnvironmentObject var appState: AppState
-    @Environment(\.dismiss) private var dismiss
-    @State private var showingAddTheme = false
-    @State private var selectedThemeID: String?
-    @State private var themeToDelete: String? = nil
-    @State private var showingDeleteAlert = false
-    @State private var themeToEdit: Theme? = nil
-    @State private var showingEditTheme = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Themes")
-                    .font(.headline)
-                Spacer()
-                Button(action: { showingAddTheme = true }) {
-                    Image(systemName: "plus")
-                }
-                .buttonStyle(.borderless)
-            }
-            .padding()
-
-            Divider()
-
-            List {
-                Section(header: Text("All Folders")) {
-                    Button(action: {
-                        selectedThemeID = nil
-                    }) {
-                        HStack {
-                            Text("All Folders")
-                            Spacer()
-                            if selectedThemeID == nil {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                }
-
-                Section(header: Text("Themes")) {
-                    ForEach(settingsViewModel.themes) { theme in
-                        HStack {
-                            Button {
-                                selectedThemeID = theme.id
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(theme.displayName)
-                                            .font(.body)
-                                        if !theme.folderPaths.isEmpty {
-                                            Text(theme.folderPaths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                        } else {
-                                            Text("No folders")
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                        }
-                                    }
-                                    Spacer()
-                                    if selectedThemeID == theme.id {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-
-                            Button {
-                                themeToEdit = theme
-                                showingEditTheme = true
-                            } label: {
-                                Image(systemName: "pencil")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Edit theme")
-
-                            Button {
-                                themeToDelete = theme.id
-                                showingDeleteAlert = true
-                            } label: {
-                                Image(systemName: "trash")
-                                    .foregroundColor(.red)
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-
-            Button(action: {
-                appState.setActiveTheme(selectedThemeID)
-                dismiss()
-            }) {
-                Text("Apply")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .padding()
-        }
-        .frame(width: 440, height: 400)
-        .sheet(isPresented: $showingAddTheme) {
-            AddThemeView(availableFolders: settingsViewModel.folderPaths) { theme in
-                settingsViewModel.addTheme(theme)
-            }
-        }
-        .sheet(isPresented: $showingEditTheme, onDismiss: { themeToEdit = nil }) {
-            if let theme = themeToEdit {
-                EditThemeView(
-                    theme: theme,
-                    availableFolders: settingsViewModel.folderPaths
-                ) { updated in
-                    settingsViewModel.replaceTheme(id: theme.id, with: updated)
-                }
-            }
-        }
-        .alert("Delete Theme?", isPresented: $showingDeleteAlert) {
-            Button("Cancel", role: .cancel) { }
-            Button("Delete", role: .destructive) {
-                if let id = themeToDelete {
-                    settingsViewModel.removeTheme(id: id)
-                }
-            }
-        } message: {
-            if let id = themeToDelete,
-               let theme = settingsViewModel.themes.first(where: { $0.id == id }) {
-                Text("Are you sure you want to delete the theme \"\(theme.displayName)\"?")
-            } else {
-                Text("Are you sure you want to delete this theme?")
-            }
-        }
-        .onAppear {
-            selectedThemeID = settingsViewModel.activeThemeID
-        }
+    private func save() {
+        settingsViewModel.setInterval(intervalMinutes)
+        settingsViewModel.setRotationAction(rotationAction)
+        appState.updateRotationSettings()
+        dismiss()
     }
 }
 

@@ -47,7 +47,7 @@ struct SettingsView: View {
                 case .folders:
                     foldersPane
                 case .sources:
-                    sourcesPane
+                    SourcesSettingsPane(showingRemoteBrowser: $showingRemoteBrowser)
                 case .themes:
                     themesPane
                 case .rotation:
@@ -162,10 +162,10 @@ struct SettingsView: View {
             }
 
             if let errorMessage = viewModel.settingsErrorMessage {
-                errorRow(errorMessage)
+                ErrorRow(message: errorMessage)
             }
             if let errorMessage = viewModel.wallpaperErrorMessage {
-                errorRow(errorMessage)
+                ErrorRow(message: errorMessage)
             }
         } footer: {
             Text("When the icon is hidden, open Wallpaper Selector again to show the main window.")
@@ -261,7 +261,7 @@ struct SettingsView: View {
             }
 
             if let errorMessage = viewModel.hotKeyErrorMessage {
-                errorRow(errorMessage)
+                ErrorRow(message: errorMessage)
             }
         }
     }
@@ -317,103 +317,6 @@ struct SettingsView: View {
             .buttonStyle(.borderless)
             .accessibilityLabel("Add folder button")
         }
-    }
-
-    @ViewBuilder
-    private var sourcesPane: some View {
-        Section {
-            ForEach(WallpaperSource.allCases) { source in
-                Toggle(isOn: sourceBinding(source)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(source.label)
-                        Text(source.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .accessibilityLabel("\(source.label) source toggle")
-            }
-        } header: {
-            Text("Sources")
-        } footer: {
-            Text("Every checked source is downloaded together, into the same folder.")
-        }
-
-        Section {
-            Text(viewModel.wallpapersDownloadFolder.path)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-
-            HStack(spacing: 8) {
-                Button {
-                    viewModel.downloadWallpapers()
-                } label: {
-                    Label("Download Now", systemImage: "arrow.down.circle")
-                }
-                .disabled(viewModel.wallpaperSources.isEmpty || viewModel.isDownloadingWallpapers)
-
-                if viewModel.isDownloadingWallpapers {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-
-            if let message = viewModel.wallpaperDownloadMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
-            if let errorMessage = viewModel.wallpaperDownloadError {
-                errorRow(errorMessage)
-            }
-
-            Button {
-                showingRemoteBrowser = true
-            } label: {
-                Label("Browse Online Wallpapers\u{2026}", systemImage: "globe")
-                    .foregroundStyle(.tint)
-            }
-            .buttonStyle(.borderless)
-            .disabled(viewModel.wallpaperSources.isEmpty)
-        } header: {
-            Text("Download")
-        } footer: {
-            Text("Browse shows the wallpapers the checked sources offer right now. One tap downloads a wallpaper and sets it. Everything lands in the folder above, which joins the rotation like any folder you add.")
-        }
-
-        Section {
-            Toggle(isOn: dailyDownloadBinding) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Download Daily")
-                    Text("Adds three wallpapers per source every day.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityLabel("Download daily toggle")
-        } header: {
-            Text("Automatic")
-        } footer: {
-            Text("Runs once a day while Wallpaper Selector is running. Off by default.")
-        }
-    }
-
-    private var dailyDownloadBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.dailyDownloadEnabled },
-            set: { viewModel.setDailyDownloadEnabled($0) }
-        )
-    }
-
-    private func sourceBinding(_ source: WallpaperSource) -> Binding<Bool> {
-        Binding(
-            get: { viewModel.wallpaperSources.contains(source) },
-            set: { viewModel.setWallpaperSource(source, enabled: $0) }
-        )
     }
 
     @ViewBuilder
@@ -559,12 +462,6 @@ struct SettingsView: View {
         }
     }
 
-    private func errorRow(_ message: String) -> some View {
-        Label(message, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(.red)
-            .textSelection(.enabled)
-    }
-
     /// The toggle runs the registration itself.
     ///
     /// A change handler on the published value would fire again when the
@@ -594,152 +491,5 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
         case .themes: "paintpalette"
         case .rotation: "arrow.triangle.2.circlepath"
         }
-    }
-}
-
-
-struct ShortcutRecorder: View {
-    let id: String
-    let label: String
-    let shortcut: String?
-    @Binding var recordingShortcutID: String?
-    let onChange: (String?) -> Void
-
-    private var isRecording: Bool { recordingShortcutID == id }
-
-    var body: some View {
-        HStack {
-            Text(label)
-            Spacer()
-            Button(action: { recordingShortcutID = id }) {
-                Text(isRecording ? "Recording… (Esc to cancel)" : (shortcut ?? "Click to set"))
-            }
-            .buttonStyle(.bordered)
-            .disabled(isRecording)
-
-            KeyboardCaptureView(
-                isActive: isRecording,
-                onCommit: { combo in
-                    recordingShortcutID = nil
-                    onChange(combo)
-                },
-                onCancel: { recordingShortcutID = nil },
-                onClear: {
-                    recordingShortcutID = nil
-                    onChange(nil)
-                }
-            )
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
-        }
-    }
-}
-
-
-struct KeyboardCaptureView: NSViewRepresentable {
-    let isActive: Bool
-    let onCommit: (String) -> Void
-    let onCancel: () -> Void
-    let onClear: () -> Void
-
-    func makeNSView(context: Context) -> KeyboardCaptureHost {
-        let view = KeyboardCaptureHost()
-        view.isActive = isActive
-        view.onCommit = onCommit
-        view.onCancel = onCancel
-        view.onClear = onClear
-        return view
-    }
-
-    func updateNSView(_ nsView: KeyboardCaptureHost, context: Context) {
-        nsView.onCommit = onCommit
-        nsView.onCancel = onCancel
-        nsView.onClear = onClear
-        nsView.isActive = isActive
-    }
-}
-
-final class KeyboardCaptureHost: NSView {
-    var onCommit: ((String) -> Void)?
-    var onCancel: (() -> Void)?
-    var onClear: (() -> Void)?
-
-    var isActive = false {
-        didSet {
-            guard isActive != oldValue else { return }
-            isActive ? beginCapturing() : endCapturing()
-        }
-    }
-
-    private var monitor: Any?
-
-    private let functionKeys: [UInt16: String] = [
-        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5",
-        97: "F6", 98: "F7", 100: "F8", 101: "F9", 109: "F10",
-        103: "F11", 111: "F12"
-    ]
-
-    deinit {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-        }
-    }
-
-    private func beginCapturing() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event -> NSEvent? in
-            guard let self = self, self.isActive else { return event }
-            return self.handle(event)
-        }
-    }
-
-    private func endCapturing() {
-        if let monitor = monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
-    }
-
-    private func handle(_ event: NSEvent) -> NSEvent? {
-        if event.keyCode == 53 {
-            endCapturing()
-            onCancel?()
-            return nil
-        }
-        if event.keyCode == 51 || event.keyCode == 117 {
-            endCapturing()
-            onClear?()
-            return nil
-        }
-        guard let combo = comboString(for: event) else {
-            return nil
-        }
-        endCapturing()
-        onCommit?(combo)
-        return nil
-    }
-
-    private func comboString(for event: NSEvent) -> String? {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags.contains(.command) || flags.contains(.control) || flags.contains(.option) else { return nil }
-
-        var result = ""
-        if flags.contains(.control) { result += "\u{2303}" }
-        if flags.contains(.option) { result += "\u{2325}" }
-        if flags.contains(.shift) { result += "\u{21E7}" }
-        if flags.contains(.command) { result += "\u{2318}" }
-
-        guard let glyph = keyGlyph(for: event) else { return nil }
-        return result + glyph
-    }
-
-    private func keyGlyph(for event: NSEvent) -> String? {
-        if let functionKey = functionKeys[event.keyCode] {
-            return functionKey
-        }
-        let characters = event.charactersIgnoringModifiers?.uppercased() ?? ""
-        guard characters.count == 1, let first = characters.first else { return nil }
-        guard first.isLetter || first.isNumber else { return nil }
-        return characters
     }
 }

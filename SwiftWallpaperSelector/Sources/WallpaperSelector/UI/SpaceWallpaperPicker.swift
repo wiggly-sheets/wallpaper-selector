@@ -145,38 +145,25 @@ struct SpaceWallpaperPicker: View {
 private struct SpacePickerThumbnail: View {
     let imageURL: URL
 
-    @State private var nsImage: NSImage?
-    @State private var isLoading = true
-
     var body: some View {
-        Group {
-            if let nsImage {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-            } else if isLoading {
+        RepositoryThumbnail(
+            imageURL: imageURL,
+            maximumPixelSize: 320,
+            contentMode: .fill,
+            loadingView: AnyView(
                 ProgressView()
                     .controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.quaternary)
-            } else {
+            ),
+            failureView: AnyView(
                 Color.secondary.opacity(0.12)
                     .overlay {
                         Image(systemName: "photo")
                             .foregroundStyle(.tertiary)
                     }
-            }
-        }
-        .clipped()
-        .task(id: imageURL) {
-            isLoading = true
-            let thumbnail = await WallpaperThumbnailRepository.shared.thumbnail(
-                for: imageURL,
-                maximumPixelSize: 320
             )
-            guard !Task.isCancelled else { return }
-            nsImage = thumbnail.map { NSImage(cgImage: $0.image, size: .zero) }
-            isLoading = false
-        }
+        )
+        .clipped()
     }
 }

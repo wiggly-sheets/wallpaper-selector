@@ -237,7 +237,8 @@ private struct TrayWallpaperTile: View {
     var body: some View {
         Button(action: select) {
             VStack(alignment: .leading, spacing: 3) {
-                WallpaperThumbnail(imageURL: url)
+                RepositoryThumbnail(imageURL: url)
+                    .frame(width: 100, height: 100)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(alignment: .bottomTrailing) {
                         if isCurrent {
