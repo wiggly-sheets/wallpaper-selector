@@ -1,8 +1,11 @@
 import Foundation
 import Carbon
+import os
 
 @MainActor
 class HotKeyManager {
+
+    private static let logger = Logger(subsystem: "com.wallpaper-selector.macos", category: "HotKeyManager")
 
     private(set) var registeredHotKeys: [EventHotKeyRef] = []
 
@@ -115,7 +118,9 @@ class HotKeyManager {
             return true
         }
 
-        print("[HotKeyManager] Failed to register hot-key '\(identifier)': \(result)")
+        Self.logger.error(
+            "[HotKeyManager] Failed to register hot-key '\(identifier, privacy: .public)': \(String(result), privacy: .public)"
+        )
         return false
     }
 
@@ -226,7 +231,9 @@ class HotKeyManager {
             &eventHandler
         )
         if status != noErr {
-            print("[HotKeyManager] Failed to install event handler: \(status)")
+            Self.logger.error(
+                "[HotKeyManager] Failed to install event handler: \(String(status), privacy: .public)"
+            )
         }
     }
 }

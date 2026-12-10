@@ -47,15 +47,6 @@ final class RotationService: NSObject, ObservableObject {
         timer?.invalidate()
     }
 
-    func start() {
-        let settings = settingsManager.settings
-        guard settings.intervalMinutes != .off, !settings.matchSystemAppearance else {
-            stop()
-            return
-        }
-        scheduleTimer(interval: TimeInterval(settings.intervalMinutes.rawValue * 60))
-    }
-
     func stop() {
         timer?.invalidate()
         timer = nil
@@ -225,22 +216,17 @@ final class RotationService: NSObject, ObservableObject {
     }
 
     private func applyWallpaper(_ url: URL) -> Bool {
-        do {
-            try wallpaperProvider.setWallpaper(url)
-            recordWallpaper(url)
+        switch applyWallpaperAndRecord(url, using: wallpaperProvider, record: recordWallpaper) {
+        case .applied:
             return true
-        } catch {
-            // The wallpaper reached at least one display, so it is on the
-            // screen and has to be recorded. The failed display is reported.
-            guard (error as? WallpaperProviderError)?.didSetOnAtLeastOneDisplay == true else {
-                setError(error.localizedDescription)
-                return false
-            }
-            recordWallpaper(url)
+        case .appliedWithFailure(let error):
             // The error is reported after the wallpaper was stored: the
             // write of the settings clears the wallpaper error.
             setError(error.localizedDescription)
             return true
+        case .failed(let error):
+            setError(error.localizedDescription)
+            return false
         }
     }
 
@@ -388,6 +374,45 @@ final class RotationService: NSObject, ObservableObject {
             return images[images.count - 1]
         }
         return images[nextIndex]
+    }
+}
+
+/// The result of putting a wallpaper on the displays.
+enum WallpaperApplyOutcome {
+    /// The wallpaper was set on every display.
+    case applied
+    /// The wallpaper reached at least one display and was recorded, but
+    /// setting it failed on another display.
+    case appliedWithFailure(Error)
+    /// The wallpaper reached no display, so nothing was recorded.
+    case failed(Error)
+}
+
+/// Applies a wallpaper and records it when it reached at least one display.
+///
+/// This is the one apply-and-record path: the rotation service and the
+/// appearance monitor both go through it, so the partial-display rule stays
+/// in one place. Each caller reports the failure its own way, after the
+/// recording has happened.
+@MainActor
+func applyWallpaperAndRecord(
+    _ url: URL,
+    using wallpaperProvider: WallpaperSetting,
+    record: (URL) -> Void
+) -> WallpaperApplyOutcome {
+    do {
+        try wallpaperProvider.setWallpaper(url)
+        record(url)
+        return .applied
+    } catch {
+        // The wallpaper reached at least one display, so it is on the
+        // screen and has to be recorded. The failed display is reported
+        // by the caller.
+        guard (error as? WallpaperProviderError)?.didSetOnAtLeastOneDisplay == true else {
+            return .failed(error)
+        }
+        record(url)
+        return .appliedWithFailure(error)
     }
 }
 

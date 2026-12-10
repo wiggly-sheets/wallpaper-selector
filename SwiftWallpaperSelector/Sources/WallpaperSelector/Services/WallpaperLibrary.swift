@@ -55,8 +55,4 @@ actor WallpaperLibrary {
         return result.urls
     }
 
-    func invalidate() {
-        cacheOrder = []
-        cachedURLsByFingerprints = [:]
-    }
 }

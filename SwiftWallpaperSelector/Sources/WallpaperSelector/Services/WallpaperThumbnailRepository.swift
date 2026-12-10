@@ -32,13 +32,24 @@ actor WallpaperThumbnailRepository {
     private let failureLifetime: TimeInterval
     private var cache: [CacheKey: CacheEntry] = [:]
     private var cacheOrder: [CacheKey] = []
+    /// The decodes that are running, per cache key. A second request for a
+    /// key that is already being decoded waits for that decode instead of
+    /// starting another one. The id says whether the entry is still the
+    /// flight the waiter joined: a purge drops the entry, and a decode that
+    /// finishes after the purge must not put its thumbnail back into the
+    /// cache.
+    private var inFlight: [CacheKey: (id: UUID, task: Task<DecodedWallpaperThumbnail?, Never>)] = [:]
+
+    /// Counts how often a file was decoded. A test uses it to prove that
+    /// concurrent requests for one file decode it once.
+    private(set) var decodeCount = 0
 
     init(cacheLimit: Int = 64, failureLifetime: TimeInterval = 60) {
         self.cacheLimit = max(1, cacheLimit)
         self.failureLifetime = failureLifetime
     }
 
-    func thumbnail(for url: URL, maximumPixelSize: Int) -> DecodedWallpaperThumbnail? {
+    func thumbnail(for url: URL, maximumPixelSize: Int) async -> DecodedWallpaperThumbnail? {
         guard !Task.isCancelled else { return nil }
 
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
@@ -63,9 +74,39 @@ actor WallpaperThumbnailRepository {
             }
         }
 
+        let flight: (id: UUID, task: Task<DecodedWallpaperThumbnail?, Never>)
+        if let running = inFlight[key] {
+            // A decode for this file is already running: this request waits
+            // for it instead of decoding the file again.
+            flight = running
+        } else {
+            decodeCount += 1
+            let task = Task.detached(priority: .userInitiated) {
+                Self.decode(url, maximumPixelSize: maximumPixelSize)
+            }
+            flight = (id: UUID(), task: task)
+            inFlight[key] = flight
+        }
+        let thumbnail = await flight.task.value
+        // The task may have been cancelled while the image was decoded. The
+        // result is not needed then, so it is not cached either. The flight
+        // stays registered, so a later request for the key can still store
+        // the decoded thumbnail.
+        guard !Task.isCancelled else { return nil }
+        if inFlight[key]?.id == flight.id {
+            inFlight.removeValue(forKey: key)
+            store(thumbnail.map(CacheEntry.image) ?? .failure(Date()), for: key)
+        }
+        return thumbnail
+    }
+
+    /// Decodes the thumbnail of the file. The decode runs off the actor, so
+    /// one decode does not block the requests for other files.
+    private nonisolated static func decode(
+        _ url: URL,
+        maximumPixelSize: Int
+    ) -> DecodedWallpaperThumbnail? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-            guard !Task.isCancelled else { return nil }
-            store(.failure(Date()), for: key)
             return nil
         }
         let options: [CFString: Any] = [
@@ -75,17 +116,9 @@ actor WallpaperThumbnailRepository {
             kCGImageSourceShouldCacheImmediately: true
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            guard !Task.isCancelled else { return nil }
-            store(.failure(Date()), for: key)
             return nil
         }
-        // The task may have been cancelled while the image was decoded. The
-        // result is not needed then, so it is not cached either.
-        guard !Task.isCancelled else { return nil }
-
-        let thumbnail = DecodedWallpaperThumbnail(image: image)
-        store(.image(thumbnail), for: key)
-        return thumbnail
+        return DecodedWallpaperThumbnail(image: image)
     }
 
     private func store(_ entry: CacheEntry, for key: CacheKey) {
@@ -103,6 +136,7 @@ actor WallpaperThumbnailRepository {
     func purge() {
         cache.removeAll()
         cacheOrder.removeAll()
+        inFlight.removeAll()
     }
 
     private func evictIfNeeded() {

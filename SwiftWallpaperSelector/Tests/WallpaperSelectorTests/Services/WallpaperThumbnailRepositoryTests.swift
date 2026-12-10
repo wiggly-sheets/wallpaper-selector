@@ -84,6 +84,26 @@ final class WallpaperThumbnailRepositoryTests: XCTestCase {
         XCTAssertNotNil(retried, "An expired failure must be retried")
     }
 
+    /// Two requests for the same file at the same time share one decode.
+    func testConcurrentRequestsForTheSameFileDecodeOnce() async throws {
+        let repository = WallpaperThumbnailRepository()
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("image.png")
+        try Self.pngData.write(to: url)
+        try Self.fixModificationDate(of: url)
+
+        async let first = repository.thumbnail(for: url, maximumPixelSize: 32)
+        async let second = repository.thumbnail(for: url, maximumPixelSize: 32)
+        let firstThumbnail = await first
+        let secondThumbnail = await second
+
+        XCTAssertNotNil(firstThumbnail)
+        XCTAssertNotNil(secondThumbnail)
+        let decodeCount = await repository.decodeCount
+        XCTAssertEqual(decodeCount, 1, "Concurrent requests for one file must share one decode")
+    }
+
     /// Replaces the file content without changing its modification date, so the
     /// cache key stays the same.
     private static func corrupt(_ url: URL) throws {

@@ -38,28 +38,28 @@ final class RotationServiceTests: XCTestCase {
     }
 
 
-    func testStartWhenIntervalIsSetAndAppearanceMatchingOff() {
+    func testUpdateSettingsStartsTimerWhenIntervalIsSetAndAppearanceMatchingOff() {
         settingsManager.update { s in
             s.intervalMinutes = .hour1
             s.matchSystemAppearance = false
         }
-        rotationService.start()
+        rotationService.updateSettings()
         XCTAssertTrue(rotationService.isRunning)
     }
 
-    func testStartDoesNothingWhileTheRotationCannotRun() {
+    func testUpdateSettingsDoesNothingWhileTheRotationCannotRun() {
         settingsManager.update { s in
             s.intervalMinutes = .off
             s.matchSystemAppearance = false
         }
-        rotationService.start()
+        rotationService.updateSettings()
         XCTAssertFalse(rotationService.isRunning)
 
         settingsManager.update { s in
             s.intervalMinutes = .hour1
             s.matchSystemAppearance = true
         }
-        rotationService.start()
+        rotationService.updateSettings()
         XCTAssertFalse(rotationService.isRunning)
     }
 
@@ -68,7 +68,7 @@ final class RotationServiceTests: XCTestCase {
             s.intervalMinutes = .hour1
             s.matchSystemAppearance = false
         }
-        rotationService.start()
+        rotationService.updateSettings()
         XCTAssertTrue(rotationService.isRunning)
 
         settingsManager.update { s in
@@ -264,7 +264,7 @@ final class RotationServiceTests: XCTestCase {
         )
 
         weakService = service
-        service?.start()
+        service?.updateSettings()
         XCTAssertTrue(service?.isRunning == true)
 
         // The service is released by hand: the compiler may keep a local
@@ -510,7 +510,7 @@ final class RotationServiceTests: XCTestCase {
             s.matchSystemAppearance = false
         }
 
-        rotationService.start()
+        rotationService.updateSettings()
         XCTAssertEqual(rotationService.scheduledInterval, 3600)
 
         settingsManager.update { s in

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import os
 
 enum SettingsManagerError: LocalizedError, Equatable {
     case createDirectoryFailed(path: String, reason: String)
@@ -39,8 +40,12 @@ enum SettingsManagerError: LocalizedError, Equatable {
 @MainActor
 final class SettingsManager: ObservableObject {
 
+    private static let logger = Logger(subsystem: "com.wallpaper-selector.macos", category: "SettingsManager")
+
     nonisolated static let defaultSettingsDirectory: URL = {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
         return appSupport.appendingPathComponent("WallpaperSelector", isDirectory: true)
     }()
 
@@ -373,7 +378,7 @@ final class SettingsManager: ObservableObject {
 
         do {
             let settings = try Self.loadSettings(from: url)
-            print("[SettingsManager] Migrated settings from legacy Electron location")
+            Self.logger.info("[SettingsManager] Migrated settings from legacy Electron location")
             return .migrated(settings)
         } catch {
             // The app starts with the default settings, so the reason has to be
@@ -496,6 +501,27 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    /// Moves a file next to it, under the given suffix.
+    ///
+    /// An older moved-aside file is replaced by the one of this move. The
+    /// file is renamed, not deleted, so its bytes survive. Returns the
+    /// destination of the move.
+    nonisolated private static func moveAside(
+        _ url: URL,
+        suffix: String,
+        fileManager: FileManager,
+        destinationExists: (URL) -> Bool
+    ) throws -> URL {
+        let destinationURL = url
+            .deletingLastPathComponent()
+            .appendingPathComponent(url.lastPathComponent + suffix)
+        if destinationExists(destinationURL) {
+            try? fileManager.removeItem(at: destinationURL)
+        }
+        try fileManager.moveItem(at: url, to: destinationURL)
+        return destinationURL
+    }
+
     /// Renames the legacy file, so the next launch does not import it again.
     ///
     /// The file is renamed, not deleted, so its bytes survive.
@@ -503,15 +529,13 @@ final class SettingsManager: ObservableObject {
         _ legacyURL: URL,
         fileManager: FileManager
     ) -> Result<Void, SettingsManagerError> {
-        let migratedURL = legacyURL
-            .deletingLastPathComponent()
-            .appendingPathComponent(legacyURL.lastPathComponent + ".migrated")
         do {
-            if fileManager.fileExists(atPath: migratedURL.path) {
-                // An older migrated file is replaced by the one of this move.
-                try? fileManager.removeItem(at: migratedURL)
-            }
-            try fileManager.moveItem(at: legacyURL, to: migratedURL)
+            _ = try moveAside(
+                legacyURL,
+                suffix: ".migrated",
+                fileManager: fileManager,
+                destinationExists: { fileManager.fileExists(atPath: $0.path) }
+            )
             return .success(())
         } catch {
             // The settings were imported, only the move aside failed.
@@ -609,15 +633,13 @@ final class SettingsManager: ObservableObject {
     /// again, and the settings made in between would be lost.
     private func movePreviousSettingsFileAside(from url: URL) {
         guard url != settingsURL, fileExists(url) else { return }
-        let migratedURL = url
-            .deletingLastPathComponent()
-            .appendingPathComponent(url.lastPathComponent + ".migrated")
-        if fileExists(migratedURL) {
-            // An older migrated file is replaced by the one of this move.
-            try? fileManager.removeItem(at: migratedURL)
-        }
         do {
-            try fileManager.moveItem(at: url, to: migratedURL)
+            _ = try Self.moveAside(
+                url,
+                suffix: ".migrated",
+                fileManager: fileManager,
+                destinationExists: fileExists
+            )
         } catch {
             report(.renameFailed(path: url.path, reason: error.localizedDescription))
         }
@@ -746,17 +768,19 @@ final class SettingsManager: ObservableObject {
     /// path. The caller must not overwrite the unreadable file when it is
     /// `false`.
     private func quarantineUnreadableFile(at url: URL) -> Bool {
-        let corruptURL = url
-            .deletingLastPathComponent()
-            .appendingPathComponent(url.lastPathComponent + ".corrupt")
-        if fileManager.fileExists(atPath: corruptURL.path) {
-            try? fileManager.removeItem(at: corruptURL)
-        }
         do {
-            try fileManager.moveItem(at: url, to: corruptURL)
+            _ = try Self.moveAside(
+                url,
+                suffix: ".corrupt",
+                fileManager: fileManager,
+                destinationExists: { fileManager.fileExists(atPath: $0.path) }
+            )
             return true
         } catch {
             // The copy stays in place: the content survives even when the move fails.
+            let corruptURL = url
+                .deletingLastPathComponent()
+                .appendingPathComponent(url.lastPathComponent + ".corrupt")
             do {
                 try fileManager.copyItem(at: url, to: corruptURL)
                 return true
@@ -1037,7 +1061,7 @@ final class SettingsManager: ObservableObject {
         }
         lastError = error
         onError?(error)
-        print("[SettingsManager] \(error.localizedDescription)")
+        Self.logger.error("[SettingsManager] \(error.localizedDescription, privacy: .public)")
     }
 
     /// Reports a failed write.

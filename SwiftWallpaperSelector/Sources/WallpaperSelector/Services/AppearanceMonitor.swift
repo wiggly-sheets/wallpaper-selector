@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Reads the macOS appearance rather than the app's effective appearance.
 ///
@@ -31,6 +32,8 @@ final class AppearanceMonitor: NSObject {
     /// distributed centre receives the real notification, so a test that
     /// listens to it breaks when the appearance of the machine changes.
     nonisolated static let appearanceNotificationName = Notification.Name("AppleInterfaceThemeChangedNotification")
+
+    private static let logger = Logger(subsystem: "com.wallpaper-selector.macos", category: "AppearanceMonitor")
 
     var onAppearanceChanged: ((String?) -> Void)?
 
@@ -158,26 +161,22 @@ final class AppearanceMonitor: NSObject {
     }
 
     private func applyWallpaper(at url: URL) {
-        do {
-            try wallpaperProvider.setWallpaper(url)
-        } catch {
-            // The wallpaper reached at least one display, so it is on the
-            // screen and has to be recorded. The failed display is reported.
-            guard (error as? WallpaperProviderError)?.didSetOnAtLeastOneDisplay == true else {
-                print("[AppearanceMonitor] Failed to apply wallpaper: \(error)")
-                onError?(error.localizedDescription)
-                return
-            }
-            recordWallpaper(url)
-            print("[AppearanceMonitor] Failed to apply wallpaper on every display: \(error)")
+        switch applyWallpaperAndRecord(url, using: wallpaperProvider, record: recordWallpaper) {
+        case .applied:
+            onAppearanceChanged?(url.path)
+        case .appliedWithFailure(let error):
+            Self.logger.error(
+                "[AppearanceMonitor] Failed to apply wallpaper on every display: \(String(describing: error), privacy: .public)"
+            )
             // The error is reported after the wallpaper was stored: the write
             // of the settings clears the wallpaper error.
             onError?(error.localizedDescription)
-            return
+        case .failed(let error):
+            Self.logger.error(
+                "[AppearanceMonitor] Failed to apply wallpaper: \(String(describing: error), privacy: .public)"
+            )
+            onError?(error.localizedDescription)
         }
-
-        recordWallpaper(url)
-        onAppearanceChanged?(url.path)
     }
 
     /// Stores the applied wallpaper.
