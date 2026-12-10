@@ -106,18 +106,24 @@ public struct WallpaperSettings: Codable, Equatable, Sendable {
         // legacy folder only in that case, because a file that has the list
         // does not say which of the configured folders they are in.
         let storedFolderPaths = LenientDecoding.optionalStringArray(from: values, forKey: .folderPaths)
-        if let storedFolderPaths {
-            // A relative folder would be resolved against the working
-            // directory of the process, so it is stored absolute.
-            folderPaths = storedFolderPaths.compactMap(Self.absoluteFolderPath)
-        } else {
-            folderPaths = legacyFolder.map { [$0] } ?? []
-        }
+        // A relative folder would be resolved against the working
+        // directory of the process, so it is stored absolute.
+        let mappedStoredFolders = storedFolderPaths?.compactMap(Self.absoluteFolderPath) ?? []
+        // A stored list whose entries all fail to resolve says nothing
+        // usable, so the legacy folder is the scope then. An explicit
+        // empty list still wins: it says there are no folders.
+        let usesLegacyFolder = storedFolderPaths == nil
+            || (mappedStoredFolders.isEmpty && storedFolderPaths?.isEmpty == false)
+        folderPaths = usesLegacyFolder
+            ? (legacyFolder.map { [$0] } ?? [])
+            : mappedStoredFolders
         // The legacy folder is the scope of the file: every wallpaper it
         // names belongs to that folder.
-        let legacyScope = storedFolderPaths == nil ? legacyFolder : nil
+        let legacyScope = usesLegacyFolder ? legacyFolder : nil
 
+        // An empty value names the folder itself, never a wallpaper.
         let storedWallpaper = decodeOptional(String.self, .currentWallpaper)
+            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         if let storedWallpaper, !storedWallpaper.hasPrefix("/") {
             if let legacyScope {
                 currentWallpaper = URL(fileURLWithPath: legacyScope)
@@ -160,6 +166,7 @@ public struct WallpaperSettings: Codable, Equatable, Sendable {
         appearanceDarkThemeID = decodeOptional(String.self, .appearanceDarkThemeId)
         historyLimit = Self.clampHistoryLimit(decodeValue(Int.self, .historyLimit, default: 10))
         var history = LenientDecoding.stringArray(from: values, forKey: .wallpaperHistory)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         if let legacyScope {
             history = history.map { entry in
                 entry.hasPrefix("/")
@@ -175,8 +182,7 @@ public struct WallpaperSettings: Codable, Equatable, Sendable {
             history = Array(history.prefix(historyLimit))
         }
         wallpaperHistory = history
-        spacePins = (try? values.decodeIfPresent([String: String].self, forKey: .spacePins))
-            .flatMap { $0 } ?? [:]
+        spacePins = LenientDecoding.stringDictionary(from: values, forKey: .spacePins)
         showMenuBarItem = decodeValue(Bool.self, .showMenuBarItem, default: true)
         // An unknown source is dropped, so a value the app does not know
         // cannot stop the whole file from loading.
@@ -281,12 +287,18 @@ public struct WallpaperSettings: Codable, Equatable, Sendable {
     /// resolved against the working directory of the process.
     private static func decodeThemes(from values: KeyedDecodingContainer<CodingKeys>) -> [Theme] {
         let decoded = Theme.decodeArray(from: values, forKey: .themes)
-        var usedIDs = Set(decoded.filter { !$0.id.isEmpty }.map(\.id))
+        var usedIDs = Set<String>()
 
         return decoded.enumerated().map { index, theme in
             var theme = theme
             theme.folderPaths = theme.folderPaths.compactMap(Self.absoluteFolderPath)
-            guard theme.id.isEmpty else { return theme }
+            // A duplicate explicit id would lose its theme on the next
+            // save, when normalized() drops the later one: give it a
+            // stable generated id here instead.
+            guard theme.id.isEmpty || usedIDs.contains(theme.id) else {
+                usedIDs.insert(theme.id)
+                return theme
+            }
             var id = "theme-\(index)"
             var suffix = 1
             while usedIDs.contains(id) {
@@ -309,8 +321,8 @@ extension WallpaperSettings {
     func normalized() -> WallpaperSettings {
         var normalized = self
 
-        func orderedUnique(_ values: [String]) -> [String] {
-            var seen = Set<String>()
+        func orderedUnique<T: Hashable>(_ values: [T]) -> [T] {
+            var seen = Set<T>()
             return values.filter { seen.insert($0).inserted }
         }
 
@@ -381,10 +393,7 @@ extension WallpaperSettings {
             normalized.shortcuts.showMenu = nil
         }
 
-        var seenSources = Set<WallpaperSource>()
-        normalized.wallpaperSources = wallpaperSources.filter {
-            seenSources.insert($0).inserted
-        }
+        normalized.wallpaperSources = orderedUnique(wallpaperSources)
 
         normalized.historyLimit = Self.clampHistoryLimit(normalized.historyLimit)
         normalized.wallpaperHistory = Array(
@@ -392,27 +401,53 @@ extension WallpaperSettings {
         )
         // macOS reports the UUID of a Space in upper case. A pin is kept for
         // the Space it names, so the key is normalized the same way.
+        // A pin outside the configured folders is kept: it names the
+        // wallpaper the Space had, and folder edits must not rewrite it.
         normalized.spacePins = Dictionary(
             spacePins.compactMap { id, path in
-                guard path.hasPrefix("/") else { return nil }
+                guard !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      path.hasPrefix("/")
+                else { return nil }
                 return (id.uppercased(), URL(fileURLWithPath: path).standardizedFileURL.path)
             },
             uniquingKeysWith: { _, latest in latest }
         )
+        if let lastDailyDownloadDay,
+           !Self.isValidDailyDownloadDay(lastDailyDownloadDay) {
+            normalized.lastDailyDownloadDay = nil
+        }
         return normalized
     }
 
     private func validWallpaper(_ wallpaper: String?, in folders: [String]) -> String? {
-        guard let wallpaper else { return nil }
-        let parent = URL(fileURLWithPath: wallpaper)
+        guard let wallpaper,
+              !wallpaper.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        let standardized = URL(fileURLWithPath: wallpaper).standardizedFileURL.path
+        let parent = URL(fileURLWithPath: standardized)
             .deletingLastPathComponent()
             .standardizedFileURL.path
         let belongsToScope = folders.contains { folder in
             let folderPath = URL(fileURLWithPath: folder).standardizedFileURL.path
+            // The root folder prefixes every path with "/", never "//".
+            let prefix = folderPath == "/" ? "/" : folderPath + "/"
             // A wallpaper in a subfolder of a configured folder belongs to it too.
-            return parent == folderPath || parent.hasPrefix(folderPath + "/")
+            return parent == folderPath || parent.hasPrefix(prefix)
         }
+        // The stored value stays as written: standardizing it would
+        // rewrite /private/tmp to /tmp and break path equality elsewhere.
         return belongsToScope ? wallpaper : nil
+    }
+
+    /// Strict yyyy-MM-dd check: a round-trip comparison also rejects
+    /// non-canonical forms such as 2026-2-03 or 2026-02-30.
+    private static func isValidDailyDownloadDay(_ value: String) -> Bool {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
+        guard let date = formatter.date(from: value) else { return false }
+        return formatter.string(from: date) == value
     }
 
     /// The images that are inside the scope. An image belongs to a folder when
@@ -425,7 +460,8 @@ extension WallpaperSettings {
                 .standardizedFileURL.path
             return folders.contains { folder in
                 let folderPath = URL(fileURLWithPath: folder).standardizedFileURL.path
-                return parent == folderPath || parent.hasPrefix(folderPath + "/")
+                let prefix = folderPath == "/" ? "/" : folderPath + "/"
+                return parent == folderPath || parent.hasPrefix(prefix)
             }
         }
     }

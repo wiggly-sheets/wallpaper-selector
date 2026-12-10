@@ -646,4 +646,54 @@ final class WallpaperSettingsCodableTests: XCTestCase {
         XCTAssertEqual(roundTrip.currentWallpaper, migrated.currentWallpaper)
         XCTAssertEqual(roundTrip.wallpaperHistory, migrated.wallpaperHistory)
     }
+
+    func testDuplicateWallpaperSourcesAreRemovedKeepingOrder() throws {
+        let data = Data("""
+        {"wallpaperSources":["wikimedia","wallhaven","wikimedia"]}
+        """.utf8)
+
+        let settings = try JSONDecoder().decode(WallpaperSettings.self, from: data)
+
+        XCTAssertEqual(settings.normalized().wallpaperSources, [.wikimedia, .wallhaven])
+    }
+
+    func testDailyDownloadSettingsSurviveSaveAndLoad() throws {
+        let settings = WallpaperSettings(
+            dailyDownloadEnabled: true,
+            lastDailyDownloadDay: "2026-01-15"
+        )
+
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(WallpaperSettings.self, from: data)
+
+        XCTAssertTrue(decoded.dailyDownloadEnabled)
+        XCTAssertEqual(decoded.lastDailyDownloadDay, "2026-01-15")
+        XCTAssertEqual(decoded.normalized().lastDailyDownloadDay, "2026-01-15")
+
+        let legacy = try JSONDecoder().decode(
+            WallpaperSettings.self,
+            from: Data(#"{"folderPaths":["/wallpapers"]}"#.utf8)
+        )
+        XCTAssertFalse(legacy.dailyDownloadEnabled)
+    }
+
+    func testAnInvalidLastDailyDownloadDayNormalizesToNil() throws {
+        let data = Data("""
+        {"lastDailyDownloadDay":"not-a-date"}
+        """.utf8)
+
+        let settings = try JSONDecoder().decode(WallpaperSettings.self, from: data)
+
+        XCTAssertNil(settings.normalized().lastDailyDownloadDay)
+        XCTAssertNil(
+            WallpaperSettings(lastDailyDownloadDay: "2026-02-30").normalized().lastDailyDownloadDay
+        )
+    }
+
+    func testWallpaperSourceRawValues() {
+        XCTAssertEqual(
+            WallpaperSource.allCases.map(\.rawValue),
+            ["wallhaven", "bingDaily", "wikimedia"]
+        )
+    }
 }

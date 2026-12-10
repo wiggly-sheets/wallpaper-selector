@@ -51,6 +51,16 @@ enum LenientDecoding {
         return values.isEmpty ? nil : values
     }
 
+    /// Decodes a string dictionary entry by entry: a broken value drops
+    /// only its own entry, not every other pin in the dictionary.
+    static func stringDictionary<T: CodingKey>(
+        from container: KeyedDecodingContainer<T>,
+        forKey key: T
+    ) -> [String: String] {
+        let entries = (try? container.decode([String: StringValue].self, forKey: key)) ?? [:]
+        return entries.compactMapValues { $0.value }
+    }
+
     /// An empty value is not a value: the list of folders would hold the
     /// working directory.
     private static func isUsable(_ value: String) -> Bool {
