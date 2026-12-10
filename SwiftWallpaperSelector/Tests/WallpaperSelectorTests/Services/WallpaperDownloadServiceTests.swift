@@ -253,4 +253,166 @@ final class WallpaperDownloadServiceTests: XCTestCase {
             )
         )
     }
+
+    /// A streamed image lands as one file holding every chunk, in order,
+    /// and no temporary file is left behind.
+    func testStreamingDownloadWritesTheChunksToOneFile() async throws {
+        let folder = try createTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let chunks = [Data("abc".utf8), Data("defg".utf8), Data("hi".utf8)]
+        let service = WallpaperDownloadService(
+            byteStream: { request in
+                guard let url = request.url else { throw URLError(.badURL) }
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for chunk in chunks {
+                        continuation.yield(chunk)
+                    }
+                    continuation.finish()
+                }
+                return (stream, Self.response(url: url, contentType: "image/jpeg"))
+            },
+            maxImageBytes: 64
+        )
+        let wallpaper = RemoteWallpaper(
+            source: .wallhaven,
+            fileName: "wallhaven-stream.jpg",
+            imageURL: try XCTUnwrap(URL(string: "https://w.wallhaven.cc/full/st/wallhaven-stream.jpg"))
+        )
+
+        let saved = try await service.save(wallpaper, into: folder)
+
+        XCTAssertEqual(saved.lastPathComponent, "wallhaven-stream.jpg")
+        XCTAssertEqual(try Data(contentsOf: saved), Data("abcdefghi".utf8))
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: folder.path),
+            ["wallhaven-stream.jpg"]
+        )
+    }
+
+    /// An image over the cap must abort the download: no file at the
+    /// destination and no temporary file left in the folder.
+    func testStreamingDownloadOverTheCapIsAbortedAndLeavesNoFile() async throws {
+        let folder = try createTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let chunks = [Data(repeating: 0x61, count: 10), Data(repeating: 0x62, count: 10)]
+        let service = WallpaperDownloadService(
+            byteStream: { request in
+                guard let url = request.url else { throw URLError(.badURL) }
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for chunk in chunks {
+                        continuation.yield(chunk)
+                    }
+                    continuation.finish()
+                }
+                return (stream, Self.response(url: url, contentType: "image/jpeg"))
+            },
+            maxImageBytes: 16
+        )
+        let wallpaper = RemoteWallpaper(
+            source: .wallhaven,
+            fileName: "wallhaven-toobig.jpg",
+            imageURL: try XCTUnwrap(URL(string: "https://w.wallhaven.cc/full/to/wallhaven-toobig.jpg"))
+        )
+
+        do {
+            _ = try await service.save(wallpaper, into: folder)
+            XCTFail("An image over the size cap must not be saved.")
+        } catch let error as WallpaperDownloadError {
+            guard case let .imageTooLarge(url) = error else {
+                XCTFail("Expected imageTooLarge, got \(error).")
+                return
+            }
+            XCTAssertEqual(url, wallpaper.imageURL)
+        } catch {
+            XCTFail("Expected imageTooLarge, got \(error).")
+        }
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: folder.appendingPathComponent("wallhaven-toobig.jpg").path
+            )
+        )
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+    }
+
+    /// The whole-body fallback path enforces the same cap before writing.
+    func testWholeBodyDownloadOverTheCapIsNotSaved() async throws {
+        let folder = try createTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let service = WallpaperDownloadService(
+            maxImageBytes: 16,
+            load: { request in
+                guard let url = request.url else { throw URLError(.badURL) }
+                return (
+                    Data(repeating: 0x61, count: 20),
+                    Self.response(url: url, contentType: "image/jpeg")
+                )
+            }
+        )
+        let wallpaper = RemoteWallpaper(
+            source: .wallhaven,
+            fileName: "wallhaven-whole.jpg",
+            imageURL: try XCTUnwrap(URL(string: "https://w.wallhaven.cc/full/wh/wallhaven-whole.jpg"))
+        )
+
+        do {
+            _ = try await service.save(wallpaper, into: folder)
+            XCTFail("An image over the size cap must not be saved.")
+        } catch let error as WallpaperDownloadError {
+            guard case let .imageTooLarge(url) = error else {
+                XCTFail("Expected imageTooLarge, got \(error).")
+                return
+            }
+            XCTAssertEqual(url, wallpaper.imageURL)
+        } catch {
+            XCTFail("Expected imageTooLarge, got \(error).")
+        }
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: folder.appendingPathComponent("wallhaven-whole.jpg").path
+            )
+        )
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+    }
+
+    /// An empty stream is not an image, and leaves no file behind.
+    func testEmptyStreamIsNotAnImageAndLeavesNoFile() async throws {
+        let folder = try createTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let service = WallpaperDownloadService(
+            byteStream: { request in
+                guard let url = request.url else { throw URLError(.badURL) }
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    continuation.finish()
+                }
+                return (stream, Self.response(url: url, contentType: "image/jpeg"))
+            },
+            maxImageBytes: 16
+        )
+        let wallpaper = RemoteWallpaper(
+            source: .wallhaven,
+            fileName: "wallhaven-empty.jpg",
+            imageURL: try XCTUnwrap(URL(string: "https://w.wallhaven.cc/full/em/wallhaven-empty.jpg"))
+        )
+
+        do {
+            _ = try await service.save(wallpaper, into: folder)
+            XCTFail("An empty stream must not be saved.")
+        } catch let error as WallpaperDownloadError {
+            guard case let .notAnImage(url) = error else {
+                XCTFail("Expected notAnImage, got \(error).")
+                return
+            }
+            XCTAssertEqual(url, wallpaper.imageURL)
+        } catch {
+            XCTFail("Expected notAnImage, got \(error).")
+        }
+
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+    }
 }

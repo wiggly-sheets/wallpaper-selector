@@ -5,6 +5,7 @@ enum WallpaperDownloadError: LocalizedError {
     case invalidResponse(WallpaperSource)
     case notAnImage(URL)
     case unsupportedImageType(URL)
+    case imageTooLarge(URL)
 
     var errorDescription: String? {
         switch self {
@@ -16,6 +17,8 @@ enum WallpaperDownloadError: LocalizedError {
             return "\(url.absoluteString) did not return an image."
         case let .unsupportedImageType(url):
             return "\(url.absoluteString) is not a supported image type."
+        case let .imageTooLarge(url):
+            return "\(url.absoluteString) is larger than the maximum image size."
         }
     }
 }
@@ -47,11 +50,34 @@ enum WallpaperDownloadFolder {
 /// Downloads wallpapers of the configured sources into one folder.
 actor WallpaperDownloadService {
     typealias Loader = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    /// A streamed image body, chunk by chunk, with the response that came
+    /// with it. The response is known before the first chunk, so status and
+    /// content type can be checked before anything is written to disk.
+    typealias ByteStreamLoader = @Sendable (URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse)
 
     private let load: Loader
+    /// Nil only when a fake `load` was injected and no byte stream was:
+    /// image downloads then fall back to the whole-body `load` path
+    /// (still capped). With neither injected, the production stream runs.
+    private let byteStream: ByteStreamLoader?
+    private let maxImageBytes: Int
 
-    init(load: Loader? = nil) {
+    init(
+        byteStream: ByteStreamLoader? = nil,
+        maxImageBytes: Int = 64 * 1024 * 1024,
+        load: Loader? = nil
+    ) {
+        self.maxImageBytes = maxImageBytes
         self.load = load ?? { request in try await URLSession.shared.data(for: request) }
+        if let byteStream {
+            self.byteStream = byteStream
+        } else if load == nil {
+            self.byteStream = { request in
+                try await Self.productionByteStream(request)
+            }
+        } else {
+            self.byteStream = nil
+        }
     }
 
     /// Downloads at most `count` new wallpapers of every source.
@@ -136,20 +162,122 @@ actor WallpaperDownloadService {
         guard ImageDiscoveryService.imageExtensions.contains(destination.pathExtension.lowercased()) else {
             throw WallpaperDownloadError.unsupportedImageType(url)
         }
+        if let byteStream {
+            try await downloadImageStreaming(url, to: destination, byteStream: byteStream)
+            return
+        }
+        // Fallback for an injected fake `load`: the body is already in
+        // memory, so the cap is enforced on its size before writing.
         let (data, response) = try await load(WallpaperSourceAPI.request(url: url))
         try Self.check(response, url: url)
-        guard let http = response as? HTTPURLResponse,
-              let contentType = http.value(forHTTPHeaderField: "Content-Type"),
-              !data.isEmpty
-        else {
+        let mimeType = try Self.contentMimeType(of: response, url: url)
+        guard !data.isEmpty else {
             throw WallpaperDownloadError.notAnImage(url)
         }
-        let mimeType = contentType.split(separator: ";").first
-            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
         guard WallpaperSourceAPI.supportedImageContentTypes.contains(mimeType) else {
             throw WallpaperDownloadError.unsupportedImageType(url)
         }
+        guard data.count <= maxImageBytes else {
+            throw WallpaperDownloadError.imageTooLarge(url)
+        }
         try data.write(to: destination, options: .atomic)
+    }
+
+    /// Streams the image to a temporary file next to the destination and
+    /// moves it into place only when it is complete and within the size
+    /// cap, so a failed or oversized download never leaves a partial file
+    /// at the destination. If a file is already at the destination, the
+    /// callers normally guarantee it is not, it is replaced.
+    private func downloadImageStreaming(
+        _ url: URL,
+        to destination: URL,
+        byteStream: ByteStreamLoader
+    ) async throws {
+        let (stream, response) = try await byteStream(WallpaperSourceAPI.request(url: url))
+        try Self.check(response, url: url)
+        let mimeType = try Self.contentMimeType(of: response, url: url)
+        guard WallpaperSourceAPI.supportedImageContentTypes.contains(mimeType) else {
+            throw WallpaperDownloadError.unsupportedImageType(url)
+        }
+
+        let temporary = destination.deletingLastPathComponent()
+            .appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString).tmp-download")
+        var handle: FileHandle?
+        do {
+            guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else {
+                throw WallpaperDownloadError.requestFailed(
+                    url: url.absoluteString,
+                    reason: "could not create a temporary file"
+                )
+            }
+            let fileHandle = try FileHandle(forWritingTo: temporary)
+            handle = fileHandle
+            var totalBytes = 0
+            for try await chunk in stream {
+                totalBytes += chunk.count
+                guard totalBytes <= maxImageBytes else {
+                    throw WallpaperDownloadError.imageTooLarge(url)
+                }
+                try fileHandle.write(contentsOf: chunk)
+            }
+            guard totalBytes > 0 else {
+                throw WallpaperDownloadError.notAnImage(url)
+            }
+            try fileHandle.close()
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.moveItem(at: temporary, to: destination)
+        } catch {
+            try? handle?.close()
+            try? FileManager.default.removeItem(at: temporary)
+            throw error
+        }
+    }
+
+    /// The production byte stream: URLSession bytes buffered into chunks,
+    /// so consumers get Data chunks instead of one byte at a time. The
+    /// response is returned up front, before the body streams.
+    private static func productionByteStream(
+        _ request: URLRequest
+    ) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse) {
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
+        let task = Task {
+            do {
+                var buffer = Data()
+                buffer.reserveCapacity(64 * 1024)
+                for try await byte in bytes {
+                    if Task.isCancelled {
+                        continuation.finish()
+                        return
+                    }
+                    buffer.append(byte)
+                    if buffer.count >= 64 * 1024 {
+                        continuation.yield(buffer)
+                        buffer.removeAll(keepingCapacity: true)
+                    }
+                }
+                if !buffer.isEmpty {
+                    continuation.yield(buffer)
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return (stream, response)
+    }
+
+    private static func contentMimeType(of response: URLResponse, url: URL) throws -> String {
+        guard let http = response as? HTTPURLResponse,
+              let contentType = http.value(forHTTPHeaderField: "Content-Type")
+        else {
+            throw WallpaperDownloadError.notAnImage(url)
+        }
+        return contentType.split(separator: ";").first
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
     }
 
     private static func check(_ response: URLResponse?, url: URL?) throws {
