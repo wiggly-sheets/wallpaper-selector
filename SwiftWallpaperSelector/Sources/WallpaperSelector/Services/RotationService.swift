@@ -292,7 +292,17 @@ final class RotationService: NSObject, ObservableObject {
             return nil
         }
         guard !images.isEmpty else {
-            setError("No wallpaper images were found in the selected folders.")
+            let unreadableFolders = await wallpaperLibrary.lastUnreadableFolders
+            if unreadableFolders.isEmpty {
+                setError("No wallpaper images were found in the selected folders.")
+            } else {
+                // A folder that is missing or not readable is not a folder
+                // without images: say which folders could not be read.
+                setError(
+                    "\(unreadableFolders.count) folder(s) could not be read: "
+                        + unreadableFolders.joined(separator: ", ")
+                )
+            }
             return nil
         }
 

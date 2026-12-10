@@ -98,4 +98,28 @@ final class ImageDiscoveryServiceTests: XCTestCase {
         ]
         XCTAssertEqual(result.map { $0.standardizedFileURL }, expected.map { $0.standardizedFileURL }, "ImageDiscoveryService should preserve configured folder order")
     }
+
+    /// A folder that cannot be listed is reported, not silently treated as
+    /// a folder without images. The images of the readable folder are
+    /// still collected.
+    func testCollectReportsUnreadableFolders() throws {
+        let folder = try createTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        try createFile(at: folder, name: "a.png")
+        let missingFolder = folder.appendingPathComponent("missing")
+
+        let result = ImageDiscoveryService.collect(from: [folder.path, missingFolder.path])
+
+        XCTAssertEqual(
+            result.urls.map { $0.standardizedFileURL },
+            [folder.appendingPathComponent("a.png").standardizedFileURL],
+            "The readable folder must still contribute its images"
+        )
+        XCTAssertEqual(
+            result.unreadableFolders,
+            [missingFolder.path],
+            "The folder that could not be read must be reported"
+        )
+    }
 }

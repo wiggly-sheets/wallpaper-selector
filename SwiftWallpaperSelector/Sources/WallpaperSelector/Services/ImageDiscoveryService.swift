@@ -3,8 +3,21 @@ import Foundation
 enum ImageDiscoveryService {
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp"]
 
+    struct CollectResult {
+        let urls: [URL]
+        /// Folders whose contents could not be listed, in request order.
+        /// A missing folder and a folder without read permission both land
+        /// here: the caller must not treat them as folders without images.
+        let unreadableFolders: [String]
+    }
+
     static func collectImageURLs(from folders: [String]) -> [URL] {
+        collect(from: folders).urls
+    }
+
+    static func collect(from folders: [String]) -> CollectResult {
         var urls: [URL] = []
+        var unreadableFolders: [String] = []
         var collectedPaths = Set<String>()
         let fm = FileManager.default
 
@@ -13,7 +26,10 @@ enum ImageDiscoveryService {
             guard let contents = try? fm.contentsOfDirectory(
                 at: folderURL,
                 includingPropertiesForKeys: nil
-            ) else { continue }
+            ) else {
+                unreadableFolders.append(folderPath)
+                continue
+            }
 
             let images = contents.filter { url in
                 guard imageExtensions.contains(url.pathExtension.lowercased()) else {
@@ -37,6 +53,6 @@ enum ImageDiscoveryService {
             }
         }
 
-        return urls
+        return CollectResult(urls: urls, unreadableFolders: unreadableFolders)
     }
 }

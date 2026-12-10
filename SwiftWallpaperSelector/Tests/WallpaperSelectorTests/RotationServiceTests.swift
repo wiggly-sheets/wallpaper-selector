@@ -460,7 +460,32 @@ final class RotationServiceTests: XCTestCase {
 
         await rotationService.perform(.shuffle)
 
-        XCTAssertNotNil(rotationService.lastError)
+        XCTAssertEqual(
+            rotationService.lastError,
+            "No wallpaper images were found in the selected folders."
+        )
+        XCTAssertTrue(mockProvider.appliedURLs.isEmpty)
+    }
+
+    /// A folder that could not be read is not a folder without images: the
+    /// error names the folder instead of saying no images were found.
+    func testRotationWithAnUnreadableFolderReportsTheFolder() async {
+        let missingFolder = settingsContext.directory(named: "missing-images")
+
+        settingsManager.update { s in
+            s.folderPaths = [missingFolder.path]
+        }
+
+        await rotationService.perform(.shuffle)
+
+        XCTAssertTrue(
+            rotationService.lastError?.contains("could not be read") == true,
+            "The error must say the folder could not be read, got \(rotationService.lastError ?? "no message")"
+        )
+        XCTAssertTrue(
+            rotationService.lastError?.contains(missingFolder.path) == true,
+            "The error must name the folder that could not be read"
+        )
         XCTAssertTrue(mockProvider.appliedURLs.isEmpty)
     }
 
