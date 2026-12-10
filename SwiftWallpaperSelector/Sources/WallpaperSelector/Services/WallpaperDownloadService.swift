@@ -4,6 +4,7 @@ enum WallpaperDownloadError: LocalizedError {
     case requestFailed(url: String, reason: String)
     case invalidResponse(WallpaperSource)
     case notAnImage(URL)
+    case unsupportedImageType(URL)
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +14,8 @@ enum WallpaperDownloadError: LocalizedError {
             return "\(source.label) returned a response the app does not understand."
         case let .notAnImage(url):
             return "\(url.absoluteString) did not return an image."
+        case let .unsupportedImageType(url):
+            return "\(url.absoluteString) is not a supported image type."
         }
     }
 }
@@ -23,248 +26,10 @@ struct WallpaperDownloadSummary: Equatable, Sendable {
     let failures: [String]
 }
 
-/// A request of a source, and the day its file name carries.
+/// A request of a source, and the parser for the payload it returns.
 struct WallpaperSourceRequest: Sendable {
     let request: URLRequest
-    let dayLabel: String?
-}
-
-/// The requests and the parsing of the sources.
-///
-/// The functions are pure, so a test can feed a recorded payload.
-enum WallpaperSourceAPI {
-    static let userAgent =
-        "WallpaperSelector/1.2 (macOS; https://github.com/wiggly-sheets/wallpaper-selector)"
-
-    static func requests(
-        for source: WallpaperSource,
-        count: Int,
-        now: Date = Date()
-    ) -> [WallpaperSourceRequest] {
-        switch source {
-        case .wallhaven:
-            [WallpaperSourceRequest(request: request(url: wallhavenURL()), dayLabel: nil)]
-        case .bingDaily:
-            [WallpaperSourceRequest(request: request(url: bingURL(count: count)), dayLabel: nil)]
-        case .wikimedia:
-            wikimediaRequests(count: count, now: now)
-        }
-    }
-
-    // MARK: - Wallhaven
-
-    static func wallhavenURL() -> URL {
-        var components = URLComponents(string: "https://wallhaven.cc/api/v1/search")!
-        components.queryItems = [
-            URLQueryItem(name: "sorting", value: "random"),
-            URLQueryItem(name: "atleast", value: "1920x1080"),
-            URLQueryItem(name: "ratios", value: "16x9"),
-            URLQueryItem(name: "categories", value: "100"),
-            URLQueryItem(name: "purity", value: "100")
-        ]
-        return components.url!
-    }
-
-    static func wallhavenWallpapers(from data: Data) throws -> [RemoteWallpaper] {
-        struct Response: Decodable {
-            struct Item: Decodable {
-                struct Thumbs: Decodable {
-                    let large: String?
-                }
-
-                let id: String?
-                let path: String?
-                let fileType: String?
-                let thumbs: Thumbs?
-
-                enum CodingKeys: String, CodingKey {
-                    case id, path, thumbs
-                    case fileType = "file_type"
-                }
-            }
-
-            let data: [Item]?
-        }
-
-        let response: Response
-        do {
-            response = try JSONDecoder().decode(Response.self, from: data)
-        } catch {
-            throw WallpaperDownloadError.invalidResponse(.wallhaven)
-        }
-
-        return (response.data ?? []).compactMap { item in
-            guard let id = item.id, let url = item.path.flatMap(URL.init(string:)) else { return nil }
-            let fileExtension = imageExtension(forFileType: item.fileType, fallbackURL: url)
-            return RemoteWallpaper(
-                source: .wallhaven,
-                fileName: "wallhaven-\(safeFileName(id)).\(fileExtension)",
-                imageURL: url,
-                thumbnailURL: item.thumbs?.large.flatMap(URL.init(string:))
-            )
-        }
-    }
-
-    // MARK: - Bing
-
-    /// The archive holds eight days at most.
-    private static let bingDayCount = 8
-
-    static func bingURL(count: Int) -> URL {
-        var components = URLComponents(string: "https://www.bing.com/HPImageArchive.aspx")!
-        components.queryItems = [
-            URLQueryItem(name: "format", value: "js"),
-            URLQueryItem(name: "n", value: String(min(max(count, 1), bingDayCount))),
-            URLQueryItem(name: "mkt", value: "en-US")
-        ]
-        return components.url!
-    }
-
-    static func bingWallpapers(from data: Data) throws -> [RemoteWallpaper] {
-        struct Response: Decodable {
-            struct Image: Decodable {
-                let startdate: String?
-                let urlbase: String?
-            }
-
-            let images: [Image]?
-        }
-
-        let response: Response
-        do {
-            response = try JSONDecoder().decode(Response.self, from: data)
-        } catch {
-            throw WallpaperDownloadError.invalidResponse(.bingDaily)
-        }
-
-        return (response.images ?? []).compactMap { image in
-            guard let startdate = image.startdate, let urlbase = image.urlbase else { return nil }
-            // The archive reports 1920x1080; the UHD variant is 3840x2160.
-            guard let url = URL(string: "https://www.bing.com\(urlbase)_UHD.jpg") else { return nil }
-            return RemoteWallpaper(
-                source: .bingDaily,
-                fileName: "bing-\(safeFileName(startdate)).jpg",
-                imageURL: url,
-                thumbnailURL: URL(string: "https://www.bing.com\(urlbase)_400x240.jpg")
-            )
-        }
-    }
-
-    // MARK: - Wikimedia
-
-    static func wikimediaRequests(count: Int, now: Date = Date()) -> [WallpaperSourceRequest] {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-
-        let pathFormatter = DateFormatter()
-        pathFormatter.locale = Locale(identifier: "en_US_POSIX")
-        pathFormatter.timeZone = calendar.timeZone
-        pathFormatter.dateFormat = "yyyy/MM/dd"
-
-        let labelFormatter = DateFormatter()
-        labelFormatter.locale = Locale(identifier: "en_US_POSIX")
-        labelFormatter.timeZone = calendar.timeZone
-        labelFormatter.dateFormat = "yyyy-MM-dd"
-
-        return (0..<max(count, 1)).compactMap { offset in
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: now),
-                  let url = URL(string: "https://api.wikimedia.org/feed/v1/wikipedia/en/featured/"
-                                + pathFormatter.string(from: day))
-            else { return nil }
-            return WallpaperSourceRequest(
-                request: request(url: url),
-                dayLabel: labelFormatter.string(from: day)
-            )
-        }
-    }
-
-    static func wikimediaWallpapers(from data: Data, dayLabel: String) throws -> [RemoteWallpaper] {
-        struct Response: Decodable {
-            struct SizedSource: Decodable {
-                let source: String?
-                let width: Int?
-                let height: Int?
-            }
-
-            struct Image: Decodable {
-                let image: SizedSource?
-                let thumbnail: SizedSource?
-            }
-
-            let image: Image?
-        }
-
-        let response: Response
-        do {
-            response = try JSONDecoder().decode(Response.self, from: data)
-        } catch {
-            throw WallpaperDownloadError.invalidResponse(.wikimedia)
-        }
-
-        guard let sized = response.image?.image,
-              let source = sized.source,
-              let url = URL(string: source)
-        else { return [] }
-
-        // A portrait image makes a poor desktop wallpaper.
-        if let width = sized.width, let height = sized.height, width <= height { return [] }
-
-        return [RemoteWallpaper(
-            source: .wikimedia,
-            fileName: "wikimedia-\(safeFileName(dayLabel)).\(imageExtension(fallbackURL: url))",
-            imageURL: url,
-            thumbnailURL: response.image?.thumbnail?.source.flatMap(URL.init(string:))
-        )]
-    }
-
-    // MARK: - Shared
-
-    static func wallpapers(
-        for source: WallpaperSource,
-        from data: Data,
-        dayLabel: String?
-    ) throws -> [RemoteWallpaper] {
-        switch source {
-        case .wallhaven:
-            return try wallhavenWallpapers(from: data)
-        case .bingDaily:
-            return try bingWallpapers(from: data)
-        case .wikimedia:
-            guard let dayLabel else { return [] }
-            return try wikimediaWallpapers(from: data, dayLabel: dayLabel)
-        }
-    }
-
-    private static func request(url: URL) -> URLRequest {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 30
-        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        return request
-    }
-
-    private static func imageExtension(forFileType fileType: String?, fallbackURL: URL) -> String {
-        switch fileType?.lowercased() {
-        case "image/jpeg", "image/jpg":
-            return "jpg"
-        case "image/png":
-            return "png"
-        case "image/webp":
-            return "webp"
-        default:
-            return imageExtension(fallbackURL: fallbackURL)
-        }
-    }
-
-    private static func imageExtension(fallbackURL: URL) -> String {
-        let candidate = fallbackURL.pathExtension.lowercased()
-        return candidate.isEmpty ? "jpg" : candidate
-    }
-
-    /// Keeps the file name inside the download folder: a value of a source
-    /// never names a path of its own.
-    private static func safeFileName(_ value: String) -> String {
-        String(value.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
-    }
+    let parse: @Sendable (Data) throws -> [RemoteWallpaper]
 }
 
 /// The folder that downloads are written into.
@@ -311,18 +76,25 @@ actor WallpaperDownloadService {
         var saved = 0
         var failures: [String] = []
         for source in sources {
+            let wallpapers: [RemoteWallpaper]
             do {
-                let wallpapers = try await remoteWallpapers(for: source, count: count, now: now)
-                var sourceSaved = 0
-                for wallpaper in wallpapers where sourceSaved < count {
-                    let destination = directory.appendingPathComponent(wallpaper.fileName)
-                    if FileManager.default.fileExists(atPath: destination.path) { continue }
-                    try await downloadImage(wallpaper.imageURL, to: destination)
-                    sourceSaved += 1
-                }
-                saved += sourceSaved
+                wallpapers = try await remoteWallpapers(for: source, count: count, now: now)
             } catch {
                 failures.append("\(source.label): \(error.localizedDescription)")
+                continue
+            }
+            var sourceSaved = 0
+            for wallpaper in wallpapers {
+                guard sourceSaved < count else { break }
+                let destination = directory.appendingPathComponent(wallpaper.fileName)
+                if FileManager.default.fileExists(atPath: destination.path) { continue }
+                do {
+                    try await downloadImage(wallpaper.imageURL, to: destination)
+                    sourceSaved += 1
+                    saved += 1
+                } catch {
+                    failures.append("\(source.label): \(wallpaper.fileName): \(error.localizedDescription)")
+                }
             }
         }
         return WallpaperDownloadSummary(saved: saved, failures: failures)
@@ -340,11 +112,7 @@ actor WallpaperDownloadService {
             guard wallpapers.count < count else { break }
             let (data, response) = try await load(candidate.request)
             try Self.check(response, url: candidate.request.url)
-            let parsed = try WallpaperSourceAPI.wallpapers(
-                for: source,
-                from: data,
-                dayLabel: candidate.dayLabel
-            )
+            let parsed = try candidate.parse(data)
             for wallpaper in parsed where wallpapers.count < count {
                 guard seen.insert(wallpaper.fileName).inserted else { continue }
                 wallpapers.append(wallpaper)
@@ -357,14 +125,7 @@ actor WallpaperDownloadService {
     ///
     /// A file that is already there is not downloaded again.
     func save(_ wallpaper: RemoteWallpaper, into directory: URL) async throws -> URL {
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
-            throw WallpaperDownloadError.requestFailed(
-                url: directory.path,
-                reason: error.localizedDescription
-            )
-        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let destination = directory.appendingPathComponent(wallpaper.fileName)
         if FileManager.default.fileExists(atPath: destination.path) { return destination }
         try await downloadImage(wallpaper.imageURL, to: destination)
@@ -372,14 +133,21 @@ actor WallpaperDownloadService {
     }
 
     private func downloadImage(_ url: URL, to destination: URL) async throws {
-        let (data, response) = try await load(URLRequest(url: url))
+        guard ImageDiscoveryService.imageExtensions.contains(destination.pathExtension.lowercased()) else {
+            throw WallpaperDownloadError.unsupportedImageType(url)
+        }
+        let (data, response) = try await load(WallpaperSourceAPI.request(url: url))
         try Self.check(response, url: url)
         guard let http = response as? HTTPURLResponse,
               let contentType = http.value(forHTTPHeaderField: "Content-Type"),
-              contentType.hasPrefix("image/"),
               !data.isEmpty
         else {
             throw WallpaperDownloadError.notAnImage(url)
+        }
+        let mimeType = contentType.split(separator: ";").first
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+        guard WallpaperSourceAPI.supportedImageContentTypes.contains(mimeType) else {
+            throw WallpaperDownloadError.unsupportedImageType(url)
         }
         try data.write(to: destination, options: .atomic)
     }

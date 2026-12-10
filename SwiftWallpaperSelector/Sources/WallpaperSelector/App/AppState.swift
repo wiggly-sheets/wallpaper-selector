@@ -96,6 +96,21 @@ final class AppState: ObservableObject {
         settingsManager.update(mutation)
     }
 
+    /// Adds the download folder to the folder list, once.
+    ///
+    /// The folder path is stored absolute and standardized, so the settings
+    /// file and the app name the same folder. A folder that is already
+    /// configured is not added again, but the images are re-read either way:
+    /// a download may have written new files into a known folder.
+    func adoptDownloadFolder(_ url: URL) {
+        let path = WallpaperSettings.absoluteFolderPath(url.path) ?? url.path
+        updateSettings { settings in
+            guard !settings.folderPaths.contains(path) else { return }
+            settings.folderPaths.append(path)
+        }
+        refreshImagesFromDisk()
+    }
+
     func setWallpaper(_ path: String) {
         guard path.hasPrefix("/") else { return }
         setWallpaper(URL(fileURLWithPath: path))

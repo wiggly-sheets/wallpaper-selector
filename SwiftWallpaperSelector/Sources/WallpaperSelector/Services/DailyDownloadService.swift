@@ -32,8 +32,10 @@ enum DailyDownloadSchedule {
 @MainActor
 final class DailyDownloadService {
     private let settingsManager: SettingsManager
-    private let appState: AppState
     private let reportError: (String) -> Void
+    /// Re-reads the images after a download saved files. The app state owns
+    /// the image lists, so the service asks instead of holding the state.
+    private let onSaved: () -> Void
     private let service: WallpaperDownloadService
     private var timer: Timer?
     private var isDownloading = false
@@ -45,13 +47,13 @@ final class DailyDownloadService {
 
     init(
         settingsManager: SettingsManager,
-        appState: AppState,
         reportError: @escaping (String) -> Void,
+        onSaved: @escaping () -> Void,
         service: WallpaperDownloadService = WallpaperDownloadService()
     ) {
         self.settingsManager = settingsManager
-        self.appState = appState
         self.reportError = reportError
+        self.onSaved = onSaved
         self.service = service
     }
 
@@ -91,24 +93,24 @@ final class DailyDownloadService {
             self.isDownloading = false
             // The day is recorded even when the download failed: a source
             // that is down is not asked again every half hour. The failure is
-            // reported through the wallpaper error channel instead.
+            // reported through the wallpaper error channel instead. The day
+            // and the folder land in one settings write, so a crash between
+            // them cannot record the day without the downloaded wallpapers.
+            let folderPath = folder.path
+            let saved = summary.saved
             self.settingsManager.update { settings in
                 settings.lastDailyDownloadDay = day
+                if saved > 0, !settings.folderPaths.contains(folderPath) {
+                    settings.folderPaths.append(folderPath)
+                }
+            }
+            if summary.saved > 0 {
+                self.onSaved()
             }
             if summary.failures.isEmpty == false {
                 self.reportError(summary.failures.joined(separator: "\n"))
             }
-            if summary.saved > 0 {
-                self.addFolderIfNeeded(folder.path)
-                self.appState.refreshImagesFromDisk()
-            }
         }
     }
 
-    private func addFolderIfNeeded(_ path: String) {
-        guard !settingsManager.settings.folderPaths.contains(path) else { return }
-        settingsManager.update { settings in
-            settings.folderPaths.append(path)
-        }
-    }
 }

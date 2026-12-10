@@ -21,6 +21,7 @@ struct SettingsView: View {
     @State private var showingAddTheme = false
     @State private var showingRemoteBrowser = false
     @State private var selectedCategory: SettingsCategory = .general
+    @State private var recordingShortcutID: String?
 
     var body: some View {
         NavigationSplitView {
@@ -99,8 +100,10 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $showingRemoteBrowser) {
-            RemoteWallpaperBrowser()
-                .environmentObject(viewModel)
+            RemoteWallpaperBrowserSheet(
+                appState: viewModel.appState,
+                service: viewModel.wallpaperDownloadService
+            )
         }
         .frame(minWidth: 760, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
     }
@@ -247,13 +250,13 @@ struct SettingsView: View {
     @ViewBuilder
     private var shortcutsPane: some View {
         Section {
-            ShortcutRecorder(label: "Show Main Window", shortcut: viewModel.shortcuts.showMain) {
+            ShortcutRecorder(id: "showMain", label: "Show Main Window", shortcut: viewModel.shortcuts.showMain, recordingShortcutID: $recordingShortcutID) {
                 viewModel.setShowMainShortcut($0)
             }
-            ShortcutRecorder(label: "Show Preview", shortcut: viewModel.shortcuts.showPreview) {
+            ShortcutRecorder(id: "showPreview", label: "Show Preview", shortcut: viewModel.shortcuts.showPreview, recordingShortcutID: $recordingShortcutID) {
                 viewModel.setShowPreviewShortcut($0)
             }
-            ShortcutRecorder(label: "Open Menu Bar Menu", shortcut: viewModel.shortcuts.showMenu) {
+            ShortcutRecorder(id: "showMenu", label: "Open Menu Bar Menu", shortcut: viewModel.shortcuts.showMenu, recordingShortcutID: $recordingShortcutID) {
                 viewModel.setShowMenuShortcut($0)
             }
 
@@ -596,17 +599,19 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
 
 
 struct ShortcutRecorder: View {
+    let id: String
     let label: String
     let shortcut: String?
+    @Binding var recordingShortcutID: String?
     let onChange: (String?) -> Void
 
-    @State private var isRecording = false
+    private var isRecording: Bool { recordingShortcutID == id }
 
     var body: some View {
         HStack {
             Text(label)
             Spacer()
-            Button(action: { isRecording = true }) {
+            Button(action: { recordingShortcutID = id }) {
                 Text(isRecording ? "Recording… (Esc to cancel)" : (shortcut ?? "Click to set"))
             }
             .buttonStyle(.bordered)
@@ -615,12 +620,12 @@ struct ShortcutRecorder: View {
             KeyboardCaptureView(
                 isActive: isRecording,
                 onCommit: { combo in
-                    isRecording = false
+                    recordingShortcutID = nil
                     onChange(combo)
                 },
-                onCancel: { isRecording = false },
+                onCancel: { recordingShortcutID = nil },
                 onClear: {
-                    isRecording = false
+                    recordingShortcutID = nil
                     onChange(nil)
                 }
             )

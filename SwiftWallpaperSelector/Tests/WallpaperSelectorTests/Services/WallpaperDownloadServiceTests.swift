@@ -30,7 +30,10 @@ final class WallpaperDownloadServiceTests: XCTestCase {
         ]}
         """#.utf8)
 
-        let wallpapers = try WallpaperSourceAPI.wallhavenWallpapers(from: data)
+        let request = try XCTUnwrap(
+            WallpaperSourceAPI.requests(for: .wallhaven, count: 3).first
+        )
+        let wallpapers = try request.parse(data)
 
         XCTAssertEqual(wallpapers.map { $0.fileName }, ["wallhaven-abc123.jpg", "wallhaven-def456.png"])
         XCTAssertEqual(wallpapers.first?.imageURL.absoluteString, "https://w.wallhaven.cc/full/ab/wallhaven-abc123.jpg")
@@ -47,7 +50,10 @@ final class WallpaperDownloadServiceTests: XCTestCase {
         {"images":[{"startdate":"20261123","urlbase":"/th?id=OHR.FallSweden"}]}
         """#.utf8)
 
-        let wallpapers = try WallpaperSourceAPI.bingWallpapers(from: data)
+        let request = try XCTUnwrap(
+            WallpaperSourceAPI.requests(for: .bingDaily, count: 1).first
+        )
+        let wallpapers = try request.parse(data)
 
         XCTAssertEqual(wallpapers.count, 1)
         XCTAssertEqual(wallpapers[0].fileName, "bing-20261123.jpg")
@@ -65,7 +71,13 @@ final class WallpaperDownloadServiceTests: XCTestCase {
         {"image":{"image":{"source":"https://upload.wikimedia.org/wikipedia/commons/c/d/Portrait.jpg","width":2160,"height":3840}}}
         """#.utf8)
 
-        let wallpapers = try WallpaperSourceAPI.wikimediaWallpapers(from: landscape, dayLabel: "2026-11-22")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 22)))
+        let request = try XCTUnwrap(
+            WallpaperSourceAPI.requests(for: .wikimedia, count: 1, now: now).first
+        )
+        let wallpapers = try request.parse(landscape)
 
         XCTAssertEqual(wallpapers.map { $0.fileName }, ["wikimedia-2026-11-22.jpg"])
         XCTAssertEqual(wallpapers.first?.imageURL.path, "/wikipedia/commons/a/b/Landscape.jpg")
@@ -74,7 +86,27 @@ final class WallpaperDownloadServiceTests: XCTestCase {
             wallpapers.first?.thumbnailURL?.absoluteString,
             "https://upload.wikimedia.org/wikipedia/commons/thumb/a/b/Landscape.jpg/640px-Landscape.jpg"
         )
-        XCTAssertTrue(try WallpaperSourceAPI.wikimediaWallpapers(from: portrait, dayLabel: "2026-11-22").isEmpty)
+        XCTAssertTrue(try request.parse(portrait).isEmpty)
+    }
+
+    /// Only portable image types join the rotation: a gif, svg or tiff the
+    /// source reports must never become a saved file.
+    func testWallhavenPayloadSkipsUnsupportedFileTypes() throws {
+        let data = Data(#"""
+        {"data":[
+        {"id":"gif001","path":"https://w.wallhaven.cc/full/gi/wallhaven-gif001.gif","file_type":"image/gif"},
+        {"id":"svg001","path":"https://w.wallhaven.cc/full/sv/wallhaven-svg001.svg"},
+        {"id":"tif001","path":"https://w.wallhaven.cc/full/ti/wallhaven-tif001.tiff","file_type":"image/tiff"},
+        {"id":"ok1000","path":"https://w.wallhaven.cc/full/ok/wallhaven-ok1000.jpg","file_type":"image/jpeg"}
+        ]}
+        """#.utf8)
+
+        let request = try XCTUnwrap(
+            WallpaperSourceAPI.requests(for: .wallhaven, count: 4).first
+        )
+        let wallpapers = try request.parse(data)
+
+        XCTAssertEqual(wallpapers.map { $0.fileName }, ["wallhaven-ok1000.jpg"])
     }
 
     /// The download is incremental: the second one must not fetch or
@@ -136,6 +168,89 @@ final class WallpaperDownloadServiceTests: XCTestCase {
         XCTAssertTrue(summary.failures[0].hasPrefix("Wallhaven: "))
         XCTAssertTrue(
             FileManager.default.fileExists(atPath: folder.appendingPathComponent("bing-20261123.jpg").path)
+        )
+    }
+
+    /// One bad image must not hide the good one next to it in the same
+    /// source: the good file is saved and counted, the bad one is reported.
+    func testAFailingImageStillSavesTheGoodImageOfTheSameSource() async throws {
+        let folder = try createTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let imageData = Data("image".utf8)
+        let service = WallpaperDownloadService { request in
+            guard let url = request.url else { throw URLError(.badURL) }
+            if url.host == "wallhaven.cc" {
+                let payload = #"""
+                {"data":[{"id":"bad123","path":"https://w.wallhaven.cc/full/ba/wallhaven-bad123.jpg","file_type":"image/jpeg"},{"id":"good456","path":"https://w.wallhaven.cc/full/go/wallhaven-good456.jpg","file_type":"image/jpeg"}]}
+                """#
+                return (Data(payload.utf8), Self.response(url: url, contentType: "application/json"))
+            }
+            if url.path.contains("bad123") {
+                throw URLError(.cannotConnectToHost)
+            }
+            return (imageData, Self.response(url: url, contentType: "image/jpeg"))
+        }
+
+        let summary = await service.downloadWallpapers(from: [.wallhaven], count: 2, into: folder)
+
+        XCTAssertEqual(summary.saved, 1)
+        XCTAssertEqual(summary.failures.count, 1)
+        XCTAssertTrue(summary.failures[0].hasPrefix("Wallhaven: "))
+        let goodFile = folder.appendingPathComponent("wallhaven-good456.jpg")
+        XCTAssertEqual(try Data(contentsOf: goodFile), imageData)
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: folder.appendingPathComponent("wallhaven-bad123.jpg").path
+            )
+        )
+    }
+
+    /// An image type the app cannot discover must not be saved: neither a
+    /// gif content type from the server nor a gif file name from the browser.
+    func testUnsupportedImageTypesAreNotSavedAndAreReported() async throws {
+        let folder = try createTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let imageData = Data("image".utf8)
+        let service = WallpaperDownloadService { request in
+            guard let url = request.url else { throw URLError(.badURL) }
+            let payload = #"""
+            {"images":[{"startdate":"20261123","urlbase":"/th?id=OHR.FallSweden"}]}
+            """#
+            if url.query?.contains("format=js") == true {
+                return (Data(payload.utf8), Self.response(url: url, contentType: "application/json"))
+            }
+            return (imageData, Self.response(url: url, contentType: "image/gif"))
+        }
+
+        let summary = await service.downloadWallpapers(from: [.bingDaily], count: 1, into: folder)
+
+        XCTAssertEqual(summary.saved, 0)
+        XCTAssertEqual(summary.failures.count, 1)
+        XCTAssertTrue(summary.failures[0].hasPrefix("Bing Daily: "))
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: folder.appendingPathComponent("bing-20261123.jpg").path
+            )
+        )
+
+        let gifURL = try XCTUnwrap(URL(string: "https://w.wallhaven.cc/full/gi/wallhaven-gif001.gif"))
+        let gif = RemoteWallpaper(
+            source: .wallhaven,
+            fileName: "wallhaven-gif001.gif",
+            imageURL: gifURL
+        )
+        do {
+            _ = try await service.save(gif, into: folder)
+            XCTFail("A gif wallpaper must not be saved.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("not a supported image type"))
+        }
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: folder.appendingPathComponent("wallhaven-gif001.gif").path
+            )
         )
     }
 }

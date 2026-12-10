@@ -4,9 +4,9 @@ import Foundation
 ///
 /// The raw value is the value the settings file stores, so it must not change.
 public enum WallpaperSource: String, CaseIterable, Codable, Identifiable, Sendable {
-    case wallhaven
-    case bingDaily
-    case wikimedia
+    case wallhaven = "wallhaven"
+    case bingDaily = "bingDaily"
+    case wikimedia = "wikimedia"
 
     public var id: String { rawValue }
 
@@ -36,11 +36,14 @@ struct RemoteWallpaper: Equatable, Identifiable, Sendable {
     /// A smaller image for the browser grid, when the source offers one.
     let thumbnailURL: URL?
 
-    var id: String { fileName }
+    var id: String { "\(source.rawValue):\(fileName)" }
 
     init(source: WallpaperSource, fileName: String, imageURL: URL, thumbnailURL: URL? = nil) {
         self.source = source
-        self.fileName = fileName
+        // A source value never names a path: separators cannot escape the
+        // download folder, whatever a parser hands in.
+        let cleaned = fileName.map { $0 == "/" || $0 == "\\" || $0 == ":" ? "-" : $0 }
+        self.fileName = cleaned.isEmpty ? "wallpaper" : String(cleaned)
         self.imageURL = imageURL
         self.thumbnailURL = thumbnailURL
     }

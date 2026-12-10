@@ -380,4 +380,39 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(appState.isRotationBusy, "Selecting the active theme must not start a rotation")
         XCTAssertTrue(mockProvider.appliedURLs.isEmpty)
     }
+
+    /// The download folder joins the folder list once. Adopting it again
+    /// must not duplicate the entry, and its images must be loaded.
+    func testAdoptDownloadFolderAddsTheFolderOnceAndLoadsItsImages() async throws {
+        let context = try TestSettingsContext()
+        let settingsManager = context.makeSettingsManager()
+        let themeProvider = ThemeProvider(settingsManager: settingsManager)
+        let appState = AppState(
+            settingsManager: settingsManager,
+            rotationService: RotationService(
+                settingsManager: settingsManager,
+                wallpaperProvider: MockWallpaperProvider(),
+                themeProvider: themeProvider,
+                wallpaperLibrary: WallpaperLibrary()
+            ),
+            themeProvider: themeProvider,
+            wallpaperLibrary: WallpaperLibrary()
+        )
+
+        let folder = context.directory(named: "adopted-download-folder")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let image = folder.appendingPathComponent("downloaded.png")
+        try Data().write(to: image)
+        let expectedPath = WallpaperSettings.absoluteFolderPath(folder.path)
+
+        appState.adoptDownloadFolder(folder)
+
+        XCTAssertEqual(appState.settings.folderPaths, [expectedPath])
+        let images = await waitForImages(appState.$currentThemeImages) { $0 == [image] }
+        XCTAssertEqual(images, [image])
+
+        appState.adoptDownloadFolder(folder)
+
+        XCTAssertEqual(appState.settings.folderPaths, [expectedPath])
+    }
 }

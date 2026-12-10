@@ -29,6 +29,9 @@ final class AppCoordinator: ObservableObject {
     let launchAtLoginManager: LaunchAtLoginManager
     let appState: AppState
     let settingsViewModel: SettingsViewModel
+    /// The one download service of the app: the settings window, the browser
+    /// sheets and the daily download all download through this instance.
+    let wallpaperDownloadService: WallpaperDownloadService
 
     private let allSpacesApplier: AllSpacesApplier
     private let desktopImageURL: @MainActor () -> URL?
@@ -114,9 +117,12 @@ final class AppCoordinator: ObservableObject {
         hotKeyManager = injectedHotKeyManager ?? HotKeyManager(settingsManager: settingsManager)
         self.launchAtLoginManager = launchAtLoginManager
         self.appState = appState
+        let wallpaperDownloadService = WallpaperDownloadService()
+        self.wallpaperDownloadService = wallpaperDownloadService
         settingsViewModel = SettingsViewModel(
             appState: appState,
-            launchAtLoginManager: launchAtLoginManager
+            launchAtLoginManager: launchAtLoginManager,
+            wallpaperDownloadService: wallpaperDownloadService
         )
         self.allSpacesApplier = applier
         self.desktopImageURL = injectedDesktopImageURL
@@ -173,10 +179,11 @@ final class AppCoordinator: ObservableObject {
         // setting on every tick, so switching it on needs no extra wiring.
         let dailyService = DailyDownloadService(
             settingsManager: settingsManager,
-            appState: appState,
             reportError: { [weak self] message in
                 self?.rotationService.reportWallpaperError(message)
-            }
+            },
+            onSaved: { appState.refreshImagesFromDisk() },
+            service: wallpaperDownloadService
         )
         dailyDownloadService = dailyService
         dailyService.start()
@@ -250,44 +257,38 @@ final class AppCoordinator: ObservableObject {
     /// The part of the settings that decides which wallpaper applies for the
     /// system appearance.
     ///
-    /// The pins are read the way the appearance monitor reads them: from the
-    /// theme an appearance uses, or from the pins of all folders when no such
-    /// theme exists.
+    /// Only the effective appearance matters: the monitor applies the pin of
+    /// the appearance the system has now, so editing the other appearance's
+    /// pin must not re-apply anything. The pin is read the way the monitor
+    /// reads it: from the appearance theme, or from the pins of all folders
+    /// when no such theme exists. A theme without a pin of its own does not
+    /// fall back to the all-folders pin.
     private struct AppearanceContext: Equatable {
         let matchSystemAppearance: Bool
-        let lightThemeID: String?
-        let darkThemeID: String?
-        let lightPin: String?
-        let darkPin: String?
+        let themeID: String?
+        let pin: String?
         /// The folder scope of the appearance theme. When it has no pin, its
         /// folders choose the fallback wallpaper, so a change re-applies it.
-        let lightFolders: [String]
-        let darkFolders: [String]
+        let folders: [String]
     }
 
     private func appearanceContext(of settings: WallpaperSettings) -> AppearanceContext {
-        let lightTheme = settings.appearanceLightThemeID.flatMap { id in
-            settings.themes.first { $0.id == id }
-        }
-        let darkTheme = settings.appearanceDarkThemeID.flatMap { id in
-            settings.themes.first { $0.id == id }
-        }
+        let isDark = SystemAppearanceProvider().isDarkAppearance
+        let themeID = settings.matchSystemAppearance
+            ? (isDark ? settings.appearanceDarkThemeID : settings.appearanceLightThemeID)
+            : nil
+        let theme = themeID.flatMap { id in settings.themes.first { $0.id == id } }
+        let pin = theme.map { isDark ? $0.darkWallpaper : $0.lightWallpaper }
+            ?? (isDark ? settings.allFoldersDarkWallpaper : settings.allFoldersLightWallpaper)
         // A theme without folders of its own uses the global list, the same
         // scope the appearance monitor reads the fallback wallpaper from.
-        let lightFolders = lightTheme.map { theme in
-            theme.folderPaths.isEmpty ? settings.folderPaths : theme.folderPaths
-        } ?? settings.folderPaths
-        let darkFolders = darkTheme.map { theme in
-            theme.folderPaths.isEmpty ? settings.folderPaths : theme.folderPaths
-        } ?? settings.folderPaths
+        let all = settings.folderPaths
+        let scope = theme?.folderPaths.filter { all.contains($0) } ?? []
         return AppearanceContext(
             matchSystemAppearance: settings.matchSystemAppearance,
-            lightThemeID: settings.appearanceLightThemeID,
-            darkThemeID: settings.appearanceDarkThemeID,
-            lightPin: lightTheme.map(\.lightWallpaper) ?? settings.allFoldersLightWallpaper,
-            darkPin: darkTheme.map(\.darkWallpaper) ?? settings.allFoldersDarkWallpaper,
-            lightFolders: lightFolders,
-            darkFolders: darkFolders
+            themeID: themeID,
+            pin: pin,
+            folders: scope.isEmpty ? all : scope
         )
     }
 

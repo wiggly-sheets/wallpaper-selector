@@ -6,7 +6,8 @@ import SwiftUI
 /// and picking stay together. A downloaded wallpaper lands in the download
 /// folder, which joins the rotation like any folder the user adds.
 struct RemoteWallpaperBrowser: View {
-    @EnvironmentObject var settingsViewModel: SettingsViewModel
+    @EnvironmentObject var remoteViewModel: RemoteWallpapersViewModel
+    @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -17,30 +18,31 @@ struct RemoteWallpaperBrowser: View {
 
                 Spacer()
 
-                if !settingsViewModel.wallpaperSources.isEmpty {
-                    Picker("Source", selection: $settingsViewModel.remoteBrowserSource) {
-                        ForEach(settingsViewModel.wallpaperSources) { source in
+                if !remoteViewModel.wallpaperSources.isEmpty {
+                    Picker("Source", selection: $remoteViewModel.remoteBrowserSource) {
+                        ForEach(remoteViewModel.wallpaperSources) { source in
                             Text(source.label).tag(source)
                         }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .frame(maxWidth: 360)
-                    .onChange(of: settingsViewModel.remoteBrowserSource) { _ in
-                        settingsViewModel.loadRemoteWallpapers()
+                    .onChange(of: remoteViewModel.remoteBrowserSource) { _ in
+                        remoteViewModel.loadRemoteWallpapers()
                     }
                 }
 
                 Button {
-                    settingsViewModel.loadRemoteWallpapers()
+                    remoteViewModel.loadRemoteWallpapers()
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .disabled(settingsViewModel.wallpaperSources.isEmpty
-                          || settingsViewModel.isLoadingRemoteWallpapers)
+                .disabled(remoteViewModel.wallpaperSources.isEmpty
+                          || remoteViewModel.isLoadingRemoteWallpapers)
 
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
+                    .disabled(remoteViewModel.applyingRemoteWallpaper != nil)
             }
             .padding()
             .divider()
@@ -51,18 +53,18 @@ struct RemoteWallpaperBrowser: View {
         .onAppear {
             // The list is loaded again when the sheet opens: the source may
             // offer other wallpapers by then.
-            settingsViewModel.loadRemoteWallpapers()
+            remoteViewModel.loadRemoteWallpapers()
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if settingsViewModel.wallpaperSources.isEmpty {
+        if remoteViewModel.wallpaperSources.isEmpty {
             message("Check a source in Settings \u{203A} Sources to browse it here.")
-        } else if settingsViewModel.isLoadingRemoteWallpapers && settingsViewModel.remoteWallpapers.isEmpty {
+        } else if remoteViewModel.isLoadingRemoteWallpapers && remoteViewModel.remoteWallpapers.isEmpty {
             ProgressView("Loading wallpapers\u{2026}")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if settingsViewModel.remoteWallpapers.isEmpty {
+        } else if remoteViewModel.remoteWallpapers.isEmpty {
             message("No wallpapers found. Try Refresh.")
         } else {
             ScrollView {
@@ -70,7 +72,7 @@ struct RemoteWallpaperBrowser: View {
                     columns: [GridItem(.adaptive(minimum: 160), spacing: 16)],
                     spacing: 16
                 ) {
-                    ForEach(settingsViewModel.remoteWallpapers) { wallpaper in
+                    ForEach(remoteViewModel.remoteWallpapers) { wallpaper in
                         tile(wallpaper)
                     }
                 }
@@ -78,7 +80,7 @@ struct RemoteWallpaperBrowser: View {
             }
         }
 
-        if let errorMessage = settingsViewModel.remoteWallpaperError {
+        if let errorMessage = remoteViewModel.remoteWallpaperError {
             Text(errorMessage)
                 .font(.caption)
                 .foregroundStyle(.red)
@@ -89,24 +91,36 @@ struct RemoteWallpaperBrowser: View {
     }
 
     private func tile(_ wallpaper: RemoteWallpaper) -> some View {
-        let isApplied = settingsViewModel.appliedRemoteWallpaperPath
-            == settingsViewModel.wallpapersDownloadFolder
-                .appendingPathComponent(wallpaper.fileName)
-                .path
-        let isApplying = settingsViewModel.applyingRemoteWallpaper == wallpaper.fileName
+        // The badge follows the wallpaper on the screen: a rotation moves
+        // on, and the badge must too.
+        let fileURL = WallpaperDownloadFolder.url
+            .appendingPathComponent(wallpaper.fileName)
+        let isApplied = appState.isCurrentWallpaper(fileURL)
+        let isApplying = remoteViewModel.applyingRemoteWallpaper == wallpaper.fileName
 
-        return VStack(spacing: 4) {
-            AsyncImage(url: wallpaper.thumbnailURL ?? wallpaper.imageURL) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().aspectRatio(contentMode: .fill)
-                case .failure:
+        return Button { remoteViewModel.useRemoteWallpaper(wallpaper) } label: {
+            VStack(spacing: 4) {
+            Group {
+                if let thumbnailURL = wallpaper.thumbnailURL {
+                    AsyncImage(url: thumbnailURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().aspectRatio(contentMode: .fill)
+                        case .failure:
+                            Image(systemName: "photo")
+                                .font(.title2)
+                                .foregroundStyle(.secondary)
+                        default:
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                } else {
+                    // No thumbnail offered: show a placeholder, never the
+                    // full-size image inside the grid.
                     Image(systemName: "photo")
                         .font(.title2)
                         .foregroundStyle(.secondary)
-                default:
-                    ProgressView()
-                        .controlSize(.small)
                 }
             }
             .frame(width: 160, height: 90)
@@ -130,18 +144,17 @@ struct RemoteWallpaperBrowser: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            }
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            settingsViewModel.useRemoteWallpaper(wallpaper)
-        }
+        .buttonStyle(.plain)
+        .disabled(remoteViewModel.applyingRemoteWallpaper != nil)
         .help("Download and set \(wallpaper.fileName)")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(wallpaper.fileName)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(isApplied ? .isSelected : AccessibilityTraits())
         .accessibilityAction {
-            settingsViewModel.useRemoteWallpaper(wallpaper)
+            remoteViewModel.useRemoteWallpaper(wallpaper)
         }
     }
 
@@ -156,5 +169,29 @@ struct RemoteWallpaperBrowser: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
+    }
+}
+
+/// One browser sheet with its own view model.
+///
+/// The `@StateObject` lives in the sheet, so every presentation starts with
+/// an empty list and the picked source of the settings. The download service
+/// stays the shared instance of the app.
+struct RemoteWallpaperBrowserSheet: View {
+    @StateObject private var remoteViewModel: RemoteWallpapersViewModel
+    private let appState: AppState
+
+    init(appState: AppState, service: WallpaperDownloadService) {
+        self.appState = appState
+        _remoteViewModel = StateObject(wrappedValue: RemoteWallpapersViewModel(
+            appState: appState,
+            service: service
+        ))
+    }
+
+    var body: some View {
+        RemoteWallpaperBrowser()
+            .environmentObject(remoteViewModel)
+            .environmentObject(appState)
     }
 }

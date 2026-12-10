@@ -163,7 +163,8 @@ struct PickerWindow: View {
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 16)], spacing: 16) {
                                 ForEach(appState.currentThemeImages, id: \.self) { url in
-                                    WallpaperThumbnail(imageURL: url)
+                                    Button { appState.setWallpaper(url) } label: {
+                                        WallpaperThumbnail(imageURL: url)
                                         .frame(width: 100, height: 100)
                                         .overlay(
                                             ZStack {
@@ -184,9 +185,9 @@ struct PickerWindow: View {
                                                 }
                                             }
                                         )
-                                        .onTapGesture {
-                                            appState.setWallpaper(url)
-                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(appState.isRotationBusy)
                                         .accessibilityElement(children: .ignore)
                                         .accessibilityLabel(url.lastPathComponent)
                                         .accessibilityAddTraits(.isButton)
@@ -231,9 +232,10 @@ struct PickerWindow: View {
                 .frame(width: 440, height: 400)
         }
         .sheet(isPresented: $showingBrowseDialog) {
-            RemoteWallpaperBrowser()
-                .environmentObject(settingsViewModel)
-                .environmentObject(appState)
+            RemoteWallpaperBrowserSheet(
+                appState: appState,
+                service: settingsViewModel.wallpaperDownloadService
+            )
         }
         .onAppear {
             // Files can be added or removed while the window is closed.
@@ -456,7 +458,7 @@ struct AppearanceDialog: View {
                             Picker("Light Theme", selection: $lightThemeID) {
                                 Text("None").tag(Optional<String>.none as String?)
                                 ForEach(settingsViewModel.themes) { theme in
-                                    Text(theme.name).tag(Optional(theme.id))
+                                    Text(theme.displayName).tag(Optional(theme.id))
                                 }
                             }
                             .pickerStyle(.menu)
@@ -471,7 +473,7 @@ struct AppearanceDialog: View {
                             Picker("Dark Theme", selection: $darkThemeID) {
                                 Text("None").tag(Optional<String>.none as String?)
                                 ForEach(settingsViewModel.themes) { theme in
-                                    Text(theme.name).tag(Optional(theme.id))
+                                    Text(theme.displayName).tag(Optional(theme.id))
                                 }
                             }
                             .pickerStyle(.menu)
@@ -564,7 +566,7 @@ struct AppearanceDialog: View {
               let theme = settingsViewModel.themes.first(where: { $0.id == themeID }) else {
             return "All Folders"
         }
-        return theme.name
+        return theme.displayName
     }
 }
 
@@ -697,7 +699,7 @@ struct ThemesDialog: View {
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading) {
-                                        Text(theme.name)
+                                        Text(theme.displayName)
                                             .font(.body)
                                         if !theme.folderPaths.isEmpty {
                                             Text(theme.folderPaths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))
@@ -777,7 +779,7 @@ struct ThemesDialog: View {
         } message: {
             if let id = themeToDelete,
                let theme = settingsViewModel.themes.first(where: { $0.id == id }) {
-                Text("Are you sure you want to delete the theme \"\(theme.name)\"?")
+                Text("Are you sure you want to delete the theme \"\(theme.displayName)\"?")
             } else {
                 Text("Are you sure you want to delete this theme?")
             }
