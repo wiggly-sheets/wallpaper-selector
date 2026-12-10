@@ -217,7 +217,7 @@ class HotKeyManager {
             return noErr
         }
         guard let eventHandlerUPP else { return }
-        InstallEventHandler(
+        let status = InstallEventHandler(
             GetEventDispatcherTarget(),
             eventHandlerUPP,
             1,
@@ -225,6 +225,9 @@ class HotKeyManager {
             Unmanaged.passUnretained(box).toOpaque(),
             &eventHandler
         )
+        if status != noErr {
+            print("[HotKeyManager] Failed to install event handler: \(status)")
+        }
     }
 }
 
