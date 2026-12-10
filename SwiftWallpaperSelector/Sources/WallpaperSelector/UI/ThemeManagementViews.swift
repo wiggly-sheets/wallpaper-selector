@@ -204,6 +204,14 @@ struct AddThemeView: View {
     @State private var darkWallpaper = ""
     @Environment(\.dismiss) private var dismiss
 
+    private var lightProblem: String? {
+        wallpaperPathProblem(lightWallpaper, in: folderPaths)
+    }
+
+    private var darkProblem: String? {
+        wallpaperPathProblem(darkWallpaper, in: folderPaths)
+    }
+
     init(availableFolders: [String], onAdd: @escaping (Theme) -> Void) {
         self.availableFolders = orderedUniquePaths(availableFolders)
         self.onAdd = onAdd
@@ -239,12 +247,24 @@ struct AddThemeView: View {
                             .frame(width: 200)
                     }
 
+                    if let lightProblem {
+                        Text(lightProblem)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+
                     HStack {
                         Text("Dark:")
                         Spacer()
                         TextField("Path", text: $darkWallpaper)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 200)
+                    }
+
+                    if let darkProblem {
+                        Text(darkProblem)
+                            .font(.caption)
+                            .foregroundColor(.red)
                     }
                 }
             }
@@ -259,7 +279,7 @@ struct AddThemeView: View {
                     createTheme()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.isEmpty || folderPaths.isEmpty)
+                .disabled(name.isEmpty || folderPaths.isEmpty || lightProblem != nil || darkProblem != nil)
             }
         }
         .padding()
@@ -295,6 +315,14 @@ struct EditThemeView: View {
     @State private var lightWallpaper: String
     @State private var darkWallpaper: String
     @Environment(\.dismiss) private var dismiss
+
+    private var lightProblem: String? {
+        wallpaperPathProblem(lightWallpaper, in: folderPaths)
+    }
+
+    private var darkProblem: String? {
+        wallpaperPathProblem(darkWallpaper, in: folderPaths)
+    }
 
     init(
         theme: Theme,
@@ -346,12 +374,24 @@ struct EditThemeView: View {
                             .frame(width: 200)
                     }
 
+                    if let lightProblem {
+                        Text(lightProblem)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+
                     HStack {
                         Text("Dark:")
                         Spacer()
                         TextField("Path", text: $darkWallpaper)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 200)
+                    }
+
+                    if let darkProblem {
+                        Text(darkProblem)
+                            .font(.caption)
+                            .foregroundColor(.red)
                     }
                 }
             }
@@ -366,7 +406,7 @@ struct EditThemeView: View {
                     updateTheme()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.isEmpty || folderPaths.isEmpty)
+                .disabled(name.isEmpty || folderPaths.isEmpty || lightProblem != nil || darkProblem != nil)
             }
         }
         .padding()
@@ -495,6 +535,29 @@ private func orderedUniquePaths(_ paths: [String]) -> [String] {
     return paths.filter { seen.insert($0).inserted }
 }
 
+/// Why a typed wallpaper path cannot be used, or `nil` when it can.
+///
+/// An empty field means no pin. Anything else must be an existing file
+/// inside one of the selected folders, because `WallpaperSettings`
+/// drops pins outside the folders when it normalises.
+private func wallpaperPathProblem(_ path: String, in folders: [String]) -> String? {
+    let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    guard trimmed.hasPrefix("/") else {
+        return "Enter an absolute path, or clear the field."
+    }
+    guard FileManager.default.fileExists(atPath: trimmed) else {
+        return "That file does not exist."
+    }
+    let standardized = URL(fileURLWithPath: trimmed).standardizedFileURL.path
+    let inside = folders.contains { folder in
+        let root = URL(fileURLWithPath: folder).standardizedFileURL.path
+        return standardized == root || standardized.hasPrefix(root == "/" ? "/" : root + "/")
+    }
+    return inside ? nil : "The file must be inside one of the selected folders."
+}
+
 private func optionalPath(_ path: String) -> String? {
-    path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : path
+    let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
 }
