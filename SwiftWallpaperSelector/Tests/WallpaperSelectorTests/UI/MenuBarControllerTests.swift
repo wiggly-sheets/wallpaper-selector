@@ -1,3 +1,4 @@
+import CoreGraphics
 import XCTest
 @testable import WallpaperSelector
 
@@ -10,6 +11,9 @@ final class MenuBarControllerTests: XCTestCase {
     var controller: MenuBarController!
 
     override func setUpWithError() throws {
+        // NSStatusItem needs a window server. Environments without one
+        // (CI, headless agents) kill the test process instead of failing.
+        try XCTSkipIf(CGMainDisplayID() == 0, "No window server in this environment")
         settingsContext = try TestSettingsContext()
         settingsManager = settingsContext.makeSettingsManager()
         let themeProvider = ThemeProvider(settingsManager: settingsManager)
@@ -33,10 +37,11 @@ final class MenuBarControllerTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        if let statusItem = controller.statusItem {
+        // IUOs stay nil when setUp skipped (no window server).
+        if let controller, let statusItem = controller.statusItem {
             NSStatusBar.system.removeStatusItem(statusItem)
         }
-        rotationService.stop()
+        rotationService?.stop()
         controller = nil
         appState = nil
         rotationService = nil

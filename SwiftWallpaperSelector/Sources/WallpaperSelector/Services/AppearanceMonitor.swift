@@ -50,6 +50,7 @@ final class AppearanceMonitor: NSObject {
     private let fileManager: FileManager
     private let discoverWallpapers: WallpaperDiscovery
     private let notificationCenter: DistributedNotificationCenter
+    private let localCenter: NotificationCenter
     private var applyTask: Task<Void, Never>?
 
     init(
@@ -61,6 +62,7 @@ final class AppearanceMonitor: NSObject {
         wallpaperLibrary: WallpaperLibrary = .shared,
         discoverWallpapers: WallpaperDiscovery? = nil,
         notificationCenter: DistributedNotificationCenter = .default(),
+        localCenter: NotificationCenter = .default,
         notificationName: Notification.Name = AppearanceMonitor.appearanceNotificationName
     ) {
         self.settingsManager = settingsManager
@@ -72,6 +74,7 @@ final class AppearanceMonitor: NSObject {
             await wallpaperLibrary.imageURLs(in: folders)
         }
         self.notificationCenter = notificationCenter
+        self.localCenter = localCenter
         super.init()
 
         notificationCenter.addObserver(
@@ -81,11 +84,21 @@ final class AppearanceMonitor: NSObject {
             object: nil,
             suspensionBehavior: .deliverImmediately
         )
+        // The system reports appearance changes through the distributed
+        // centre. An injected name is observed locally too, so a test can
+        // post it without a notification daemon.
+        localCenter.addObserver(
+            self,
+            selector: #selector(systemAppearanceDidChange),
+            name: notificationName,
+            object: nil
+        )
     }
 
     deinit {
         applyTask?.cancel()
         notificationCenter.removeObserver(self)
+        localCenter.removeObserver(self)
     }
 
     /// Applies the wallpaper of the current appearance.

@@ -314,6 +314,7 @@ final class AppearanceMonitorTests: XCTestCase {
             appearanceProvider: FixedSystemAppearance(isDarkAppearance: false),
             notificationName: TestNotifications.appearanceChanged
         )
+        defer { _ = monitor } // keep the monitor alive until delivery
         let reported = expectation(description: "the test-scoped notification was delivered")
         var reportCount = 0
         monitor.onSystemAppearanceChanged = {
@@ -326,7 +327,7 @@ final class AppearanceMonitorTests: XCTestCase {
         // first and did not reach the monitor.
         let center = DistributedNotificationCenter.default()
         center.post(name: AppearanceMonitor.appearanceNotificationName, object: nil)
-        center.post(name: TestNotifications.appearanceChanged, object: nil)
+        NotificationCenter.default.post(name: TestNotifications.appearanceChanged, object: nil)
         await fulfillment(of: [reported], timeout: 10)
 
         XCTAssertEqual(reportCount, 1, "The real notification must not disturb the test")
