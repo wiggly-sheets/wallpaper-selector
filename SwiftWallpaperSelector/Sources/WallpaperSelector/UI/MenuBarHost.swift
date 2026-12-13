@@ -92,7 +92,7 @@ final class MenuBarHostingViewController: NSViewController {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "Wallpaper Selector"
+            window.title = "Wallpapers"
             // The SwiftUI content sets a 920x640 minimum, so the window must
             // not promise a smaller size.
             window.minSize = NSSize(width: 920, height: 640)

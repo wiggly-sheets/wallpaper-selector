@@ -52,6 +52,7 @@ struct FoldersDialog: View {
                 }
             }
             .listStyle(.plain)
+            .frame(minHeight: 120, maxHeight: 320)
 
             Button(action: {
                 dismiss()
@@ -62,7 +63,7 @@ struct FoldersDialog: View {
             .buttonStyle(.borderedProminent)
             .padding()
         }
-        .frame(width: 400, height: 300)
+        .frame(width: 400)
         .sheet(isPresented: $showingAddFolder) {
             AddFolderView { path in
                 settingsViewModel.addFolder(path)

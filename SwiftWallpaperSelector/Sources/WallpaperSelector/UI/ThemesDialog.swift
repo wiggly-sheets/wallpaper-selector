@@ -95,6 +95,7 @@ struct ThemesDialog: View {
                 }
             }
             .listStyle(.sidebar)
+            .frame(minHeight: 160, maxHeight: 360)
 
             Button(action: {
                 appState.setActiveTheme(selectedThemeID)
@@ -106,7 +107,7 @@ struct ThemesDialog: View {
             .buttonStyle(.borderedProminent)
             .padding()
         }
-        .frame(width: 440, height: 400)
+        .frame(width: 440)
         .sheet(isPresented: $showingAddTheme) {
             AddThemeView(availableFolders: settingsViewModel.folderPaths) { theme in
                 settingsViewModel.addTheme(theme)

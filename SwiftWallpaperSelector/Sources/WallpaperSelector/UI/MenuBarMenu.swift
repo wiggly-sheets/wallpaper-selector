@@ -180,13 +180,11 @@ final class MenuBarMenu: NSObject {
         openMainItem.target = self
         openMainItem.action = #selector(runAction(_:))
         openMainItem.representedObject = MenuBarMenuAction.showMainWindow
-        openMainItem.image = symbol("photo.on.rectangle.angled")
         menu.addItem(openMainItem)
 
         previewItem.target = self
         previewItem.action = #selector(runAction(_:))
         previewItem.representedObject = MenuBarMenuAction.showPreview
-        previewItem.image = symbol("eye")
         menu.addItem(previewItem)
 
         menu.addItem(NSMenuItem.separator())
@@ -205,7 +203,6 @@ final class MenuBarMenu: NSObject {
         menu.addItem(NSMenuItem.separator())
 
         recentItem.submenu = recentMenu
-        recentItem.image = symbol("clock.arrow.circlepath")
         recentItem.isEnabled = true
         recentItem.isHidden = true
         menu.addItem(recentItem)
@@ -213,12 +210,10 @@ final class MenuBarMenu: NSObject {
         menu.addItem(recentSeparator)
 
         rotateItem.submenu = rotateMenu
-        rotateItem.image = symbol("arrow.triangle.2.circlepath")
         rotateItem.isEnabled = true
         menu.addItem(rotateItem)
 
         themeItem.submenu = themeMenu
-        themeItem.image = symbol("paintpalette")
         themeItem.isEnabled = true
         menu.addItem(themeItem)
 
@@ -227,13 +222,11 @@ final class MenuBarMenu: NSObject {
         allSpacesItem.target = self
         allSpacesItem.action = #selector(runAction(_:))
         allSpacesItem.representedObject = MenuBarMenuAction.toggleAllSpaces
-        allSpacesItem.image = symbol("rectangle.stack")
         menu.addItem(allSpacesItem)
 
         appearanceItem.target = self
         appearanceItem.action = #selector(runAction(_:))
         appearanceItem.representedObject = MenuBarMenuAction.toggleMatchAppearance
-        appearanceItem.image = symbol("circle.lefthalf.filled")
         menu.addItem(appearanceItem)
 
         menu.addItem(NSMenuItem.separator())
@@ -241,7 +234,6 @@ final class MenuBarMenu: NSObject {
         settingsItem.target = self
         settingsItem.action = #selector(runAction(_:))
         settingsItem.representedObject = MenuBarMenuAction.openSettings
-        settingsItem.image = symbol("gearshape")
         menu.addItem(settingsItem)
 
         menu.addItem(NSMenuItem.separator())
@@ -249,7 +241,6 @@ final class MenuBarMenu: NSObject {
         quitItem.target = self
         quitItem.action = #selector(runAction(_:))
         quitItem.representedObject = MenuBarMenuAction.quit
-        quitItem.image = symbol("power", colored: .systemRed)
         menu.addItem(quitItem)
 
         buildRotateSubmenu()
@@ -286,20 +277,12 @@ final class MenuBarMenu: NSObject {
         onIntervalLabel.isEnabled = false
         rotateMenu.addItem(onIntervalLabel)
 
-        let icons: [(RotationAction, String)] = [
-            (.shuffle, "shuffle"),
-            (.next, "chevron.right"),
-            (.previous, "chevron.left"),
-            (.themeShuffle, "shuffle"),
-            (.themeNext, "chevron.right"),
-            (.themePrevious, "chevron.left")
-        ]
-        for (action, iconName) in icons {
+        let actions: [RotationAction] = [.shuffle, .next, .previous, .themeShuffle, .themeNext, .themePrevious]
+        for action in actions {
             let item = NSMenuItem(title: action.label, action: nil, keyEquivalent: "")
             item.target = self
             item.action = #selector(runAction(_:))
             item.representedObject = MenuBarMenuAction.setRotationAction(action)
-            item.image = symbol(iconName, colored: action.isThemeAction ? .controlAccentColor : nil)
             rotationActionItems[action] = item
             rotateMenu.addItem(item)
         }
@@ -309,7 +292,6 @@ final class MenuBarMenu: NSObject {
         allFoldersItem.target = self
         allFoldersItem.action = #selector(runAction(_:))
         allFoldersItem.representedObject = MenuBarMenuAction.selectTheme(nil)
-        allFoldersItem.image = symbol("folder")
         themeMenu.addItem(allFoldersItem)
     }
 
@@ -400,7 +382,6 @@ final class MenuBarMenu: NSObject {
         item.target = self
         item.action = #selector(runAction(_:))
         item.representedObject = MenuBarMenuAction.selectTheme(theme.id)
-        item.image = symbol("paintpalette", colored: .controlAccentColor)
         return item
     }
 
@@ -459,12 +440,6 @@ final class MenuBarMenu: NSObject {
         }
     }
 
-    private func symbol(_ name: String, colored color: NSColor? = nil) -> NSImage? {
-        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return nil }
-        guard let color = color else { return base }
-        let config = NSImage.SymbolConfiguration(paletteColors: [color])
-        return base.withSymbolConfiguration(config)
-    }
 }
 
 extension NSMenu {

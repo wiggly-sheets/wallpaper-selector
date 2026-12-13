@@ -51,6 +51,7 @@ struct AddFolderView: View {
                     .toggleStyle(.checkbox)
                 }
                 .listStyle(.inset)
+                .frame(minHeight: 120, maxHeight: 340)
             }
 
             Divider()
@@ -72,7 +73,7 @@ struct AddFolderView: View {
             }
             .padding()
         }
-        .frame(width: 440, height: 340)
+        .frame(width: 440)
     }
 
     private func selectionBinding(for path: String) -> Binding<Bool> {
@@ -189,7 +190,7 @@ struct EditFolderView: View {
             }
         }
         .padding()
-        .frame(width: 400, height: 150)
+        .frame(width: 400)
     }
 }
 
@@ -283,7 +284,7 @@ struct AddThemeView: View {
             }
         }
         .padding()
-        .frame(width: 500, height: 450)
+        .frame(width: 500)
         .sheet(isPresented: $showingFolderPicker) {
             FolderPickerView(
                 selectedFolders: $folderPaths,
@@ -410,7 +411,7 @@ struct EditThemeView: View {
             }
         }
         .padding()
-        .frame(width: 500, height: 450)
+        .frame(width: 500)
         .sheet(isPresented: $showingFolderPicker) {
             FolderPickerView(
                 selectedFolders: $folderPaths,
@@ -491,6 +492,7 @@ struct FolderPickerView: View {
                     }
                 }
                 .listStyle(.inset)
+                .frame(minHeight: 120, maxHeight: 340)
             }
 
             Divider()
@@ -513,7 +515,7 @@ struct FolderPickerView: View {
             }
             .padding()
         }
-        .frame(width: 350, height: 500)
+        .frame(width: 350)
     }
 
     private func selectionBinding(for folder: String) -> Binding<Bool> {

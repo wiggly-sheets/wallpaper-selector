@@ -19,14 +19,4 @@ extension View {
         }
     }
 
-    /// Draws a bar with the native Liquid Glass material on macOS 26 and
-    /// newer, and with the window background before it.
-    @ViewBuilder
-    func glassBarBackground() -> some View {
-        if #available(macOS 26.0, *) {
-            glassEffect(.regular, in: Rectangle())
-        } else {
-            background(Color(nsColor: .windowBackgroundColor))
-        }
-    }
 }

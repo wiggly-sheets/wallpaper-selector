@@ -8,7 +8,9 @@ struct TrayPopoverView: View {
     var body: some View {
         // The body scrolls, so a popover that is clamped to a short
         // display can still reach every control. The height of the popover
-        // is the height of the content.
+        // is the height of the content. The scroll view root also lets the
+        // window clamp below the content's ideal height on a short
+        // display; a plain stack would force the window back up to it.
         ScrollView {
             VStack(spacing: 10) {
                 headerView
@@ -32,9 +34,7 @@ struct TrayPopoverView: View {
     private var errorCaption: some View {
         Group {
             if let errorMessage = viewModel.lastError {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundColor(.red)
+                ErrorRow(message: errorMessage)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -64,11 +64,15 @@ struct TrayPopoverView: View {
 
             Button(action: viewModel.openSettings) {
                 Image(systemName: "gearshape")
+                    .frame(width: 28, height: 28)
             }
             .buttonStyle(.borderless)
+            .help("Settings")
+            .accessibilityLabel("Settings")
 
             Button(action: viewModel.showMainWindow) {
                 Image(systemName: "macwindow")
+                    .frame(width: 28, height: 28)
             }
             .buttonStyle(.borderless)
             .help("Open main window")
@@ -157,6 +161,7 @@ struct TrayPopoverView: View {
                         TrayWallpaperTile(
                             url: url,
                             isCurrent: url.path == viewModel.currentWallpaperPath,
+                            isSetDisabled: viewModel.isBusy,
                             select: { viewModel.selectWallpaper(url) }
                         )
                     }
@@ -218,7 +223,7 @@ struct TrayPopoverView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
-                .frame(width: 22, height: 22)
+                .frame(width: 28, height: 28)
         }
         .buttonStyle(.borderless)
         .disabled(!enabled)
@@ -232,6 +237,7 @@ struct TrayPopoverView: View {
 private struct TrayWallpaperTile: View {
     let url: URL
     let isCurrent: Bool
+    let isSetDisabled: Bool
     let select: () -> Void
 
     var body: some View {
@@ -257,6 +263,19 @@ private struct TrayWallpaperTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if !isCurrent {
+                Button("Set as Wallpaper", action: select)
+                    .disabled(isSetDisabled)
+            }
+            Button("Reveal in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+            ShareLink(item: url) {
+                Label("Share…", systemImage: "square.and.arrow.up")
+            }
+        }
+        .draggable(url)
         .help(url.lastPathComponent)
         .accessibilityLabel(url.lastPathComponent)
         .accessibilityAddTraits(.isButton)

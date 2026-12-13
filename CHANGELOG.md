@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one source at a time. One tap downloads a wallpaper and sets it.
 - An optional Download Daily toggle fetches three wallpapers per source once
   a day while the app is running. It is off by default.
+- The main window has a real toolbar (previous, shuffle and next; Rotation,
+  Appearance, Folders, Themes and Browse; Settings), a search field that
+  filters the grid by file name, and a window title that names the content.
+- Wallpaper tiles in the main window and the preview popover take a
+  right-click menu (Set as Wallpaper, Reveal in Finder, Share) and drag
+  out to the Finder.
+- Sheets size to their content instead of a fixed height, and the menu bar
+  menu no longer mixes icon and text items.
 
 ## [1.1.1] - 2026-11-23
 

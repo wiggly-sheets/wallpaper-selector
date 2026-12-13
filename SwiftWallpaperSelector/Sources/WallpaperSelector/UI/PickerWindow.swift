@@ -12,6 +12,7 @@ struct PickerWindow: View {
     @State private var showingFoldersDialog = false
     @State private var showingThemesDialog = false
     @State private var showingBrowseDialog = false
+    @State private var searchText = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,7 +22,7 @@ struct PickerWindow: View {
                         .font(.title3)
                         .fontWeight(.medium)
                     if !settingsViewModel.folderPaths.isEmpty {
-                        Text("\(imageCount) images")
+                        Text(searchText.isEmpty ? "\(imageCount) images" : "\(displayedImages.count) of \(imageCount) images")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -46,82 +47,81 @@ struct PickerWindow: View {
                     settingsViewModel.setAllSpaces(newValue)
                 }
 
-                HStack(spacing: 4) {
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .toolbar {
+                ToolbarItemGroup(placement: .navigation) {
                     Button(action: { appState.applyPreviousWallpaper() }) {
-                        Image(systemName: "chevron.left")
+                        Label("Previous wallpaper", systemImage: "chevron.left")
                     }
-                    .buttonStyle(.borderless)
+                    .labelStyle(.iconOnly)
                     .disabled(!settingsViewModel.hasFolders || appState.isRotationBusy)
                     .help("Previous wallpaper")
                     .accessibilityLabel("Previous wallpaper")
 
                     Button(action: { appState.shuffleWallpaper() }) {
-                        Image(systemName: "shuffle")
+                        Label("Shuffle wallpaper", systemImage: "shuffle")
                     }
-                    .buttonStyle(.borderless)
+                    .labelStyle(.iconOnly)
                     .disabled(!settingsViewModel.hasFolders || appState.isRotationBusy)
                     .help("Shuffle wallpaper")
                     .accessibilityLabel("Shuffle wallpaper")
 
                     Button(action: { appState.applyNextWallpaper() }) {
-                        Image(systemName: "chevron.right")
+                        Label("Next wallpaper", systemImage: "chevron.right")
                     }
-                    .buttonStyle(.borderless)
+                    .labelStyle(.iconOnly)
                     .disabled(!settingsViewModel.hasFolders || appState.isRotationBusy)
                     .help("Next wallpaper")
                     .accessibilityLabel("Next wallpaper")
                 }
 
-                Button(action: { showingRotationDialog = true }) {
-                    Label("Rotation…", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Rotation settings")
-                .disabled(settingsViewModel.isRotationControlDisabled)
+                ToolbarItemGroup(placement: .automatic) {
+                    Button(action: { showingRotationDialog = true }) {
+                        Label("Rotation…", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Rotation settings")
+                    .disabled(settingsViewModel.isRotationControlDisabled)
 
-                Button(action: { showingAppearanceDialog = true }) {
-                    Label("Appearance…", systemImage: "circle.lefthalf.filled")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Appearance settings")
+                    Button(action: { showingAppearanceDialog = true }) {
+                        Label("Appearance…", systemImage: "circle.lefthalf.filled")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Appearance settings")
 
-                Button(action: { showingFoldersDialog = true }) {
-                    Label("Folders…", systemImage: "folder")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Manage folders")
+                    Button(action: { showingFoldersDialog = true }) {
+                        Label("Folders…", systemImage: "folder")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Manage folders")
 
-                Button(action: { showingThemesDialog = true }) {
-                    Label("Themes…", systemImage: "paintpalette")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Manage themes")
+                    Button(action: { showingThemesDialog = true }) {
+                        Label("Themes…", systemImage: "paintpalette")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Manage themes")
 
-                Button(action: { showingBrowseDialog = true }) {
-                    Label("Browse online wallpapers", systemImage: "globe")
+                    Button(action: { showingBrowseDialog = true }) {
+                        Label("Browse online wallpapers", systemImage: "globe")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Browse online wallpapers")
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Browse online wallpapers")
 
-                Button(action: {
-                    NotificationCenter.default.post(name: .openSettingsWindow, object: nil)
-                }) {
-                    Label("Settings", systemImage: "gearshape")
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button(action: {
+                        NotificationCenter.default.post(name: .openSettingsWindow, object: nil)
+                    }) {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Settings (Command-,)")
+                    .accessibilityLabel("Settings")
+                    .keyboardShortcut(",", modifiers: [.command])
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Settings")
-                .keyboardShortcut(",", modifiers: [.command])
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .glassBarBackground()
-            .divider()
 
             if settingsViewModel.folderPaths.isEmpty {
                 VStack(spacing: 16) {
@@ -160,9 +160,24 @@ struct PickerWindow: View {
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding()
+                        } else if displayedImages.isEmpty {
+                            VStack(spacing: 16) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 40))
+                                    .foregroundColor(.secondary)
+                                Text("No wallpapers match \"\(searchText)\"")
+                                    .font(.title2)
+                                Text("Try a different search.")
+                                    .multilineTextAlignment(.center)
+                                    .foregroundColor(.secondary)
+                                Button("Clear Search") { searchText = "" }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding()
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 16)], spacing: 16) {
-                                ForEach(appState.currentThemeImages, id: \.self) { url in
+                                ForEach(displayedImages, id: \.self) { url in
                                     Button { appState.setWallpaper(url) } label: {
                                         RepositoryThumbnail(imageURL: url)
                                         .frame(width: 100, height: 100)
@@ -187,6 +202,21 @@ struct PickerWindow: View {
                                         )
                                     }
                                     .buttonStyle(.plain)
+                                    .contextMenu {
+                                        if !appState.isCurrentWallpaper(url.path) {
+                                            Button("Set as Wallpaper") {
+                                                appState.setWallpaper(url)
+                                            }
+                                            .disabled(appState.isRotationBusy)
+                                        }
+                                        Button("Reveal in Finder") {
+                                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                                        }
+                                        ShareLink(item: url) {
+                                            Label("Share…", systemImage: "square.and.arrow.up")
+                                        }
+                                    }
+                                    .draggable(url)
                                     .disabled(appState.isRotationBusy)
                                         .accessibilityElement(children: .ignore)
                                         .accessibilityLabel(url.lastPathComponent)
@@ -208,12 +238,13 @@ struct PickerWindow: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .searchable(text: $searchText, prompt: "Search wallpapers")
         .frame(minWidth: 920, minHeight: 640)
         .sheet(isPresented: $showingRotationDialog) {
             RotationDialog()
                 .environmentObject(settingsViewModel)
                 .environmentObject(appState)
-                .frame(width: 360, height: 300)
+                .frame(width: 360)
         }
         .sheet(isPresented: $showingAppearanceDialog) {
             AppearanceSheet()
@@ -223,13 +254,11 @@ struct PickerWindow: View {
         .sheet(isPresented: $showingFoldersDialog) {
             FoldersDialog()
                 .environmentObject(settingsViewModel)
-                .frame(width: 400, height: 300)
         }
         .sheet(isPresented: $showingThemesDialog) {
             ThemesDialog()
                 .environmentObject(settingsViewModel)
                 .environmentObject(appState)
-                .frame(width: 440, height: 400)
         }
         .sheet(isPresented: $showingBrowseDialog) {
             RemoteWallpaperBrowserSheet(
@@ -247,7 +276,7 @@ struct PickerWindow: View {
     private var folderTitle: String {
         let folders = appState.effectiveFolders
         if folders.isEmpty {
-            return "Wallpaper Selector"
+            return "Wallpapers"
         } else if folders.count == 1, let folder = folders.first {
             return (folder as NSString).lastPathComponent
         } else {
@@ -257,6 +286,13 @@ struct PickerWindow: View {
 
     private var imageCount: Int {
         appState.currentThemeImages.count
+    }
+
+    private var displayedImages: [URL] {
+        guard !searchText.isEmpty else { return appState.currentThemeImages }
+        return appState.currentThemeImages.filter {
+            $0.lastPathComponent.localizedCaseInsensitiveContains(searchText)
+        }
     }
 }
 
