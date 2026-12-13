@@ -140,6 +140,39 @@ final class TrayPopoverWindowControllerTests: XCTestCase {
         )
     }
 
+    /// Removing the wallpapers shrinks the laid-out window back to the
+    /// empty height; the height follows the content in both directions.
+    func testThePopoverShrinksWhenWallpapersAreRemoved() async throws {
+        let (controller, context, appState) = try makeController()
+        let screenFrame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        controller.layout(in: screenFrame)
+        let heightWithoutWallpapers = controller.contentHeight()
+
+        let folder = context.directory(named: "popover-images-shrink")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"] {
+            try Data().write(to: folder.appendingPathComponent(name))
+        }
+        appState.updateSettings { $0.folderPaths = [folder.path] }
+        await waitForImages(appState.$currentThemeImages) { !$0.isEmpty }
+        controller.layout(in: screenFrame)
+        XCTAssertGreaterThan(
+            controller.contentHeight(),
+            heightWithoutWallpapers,
+            "The popover grows when wallpapers arrive"
+        )
+
+        appState.updateSettings { $0.folderPaths = [] }
+        await waitForImages(appState.$currentThemeImages) { $0.isEmpty }
+        controller.layout(in: screenFrame)
+
+        XCTAssertEqual(
+            controller.contentHeight(),
+            heightWithoutWallpapers,
+            "The popover shrinks back when the wallpapers are removed"
+        )
+    }
+
     /// The height of the popover is capped by the preferred maximum and
     /// by the visible frame of the display.
     func testTheHeightIsCappedByTheVisibleFrame() {

@@ -270,6 +270,9 @@ struct PickerWindow: View {
         .onAppear {
             // Files can be added or removed while the window is closed.
             appState.refreshImagesFromDisk()
+            // The hosting controller outlives the window, so a filter from
+            // the last visit would still be showing on reopen.
+            searchText = ""
         }
         .onChange(of: settingsViewModel.activeThemeID) { _ in
             // A filter typed for one theme must not greet another theme.
