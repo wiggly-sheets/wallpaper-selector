@@ -95,4 +95,10 @@ nothing focused and nothing disabled without a reason on screen.
   height on a short display, which a plain stack would not.
 - Badges that sit on the accent color draw their glyph in
   `Color.onAccent`, which follows the accent's luminance, so a light
-  accent never takes a white glyph (or the reverse).
+  accent never takes a white glyph (or the reverse). The threshold is
+  tuned so all eight system accent choices pair correctly.
+- The main window's toolbar and search field rely on
+  `NSHostingController` toolbar bridging (its default
+  `sceneBridgingOptions` is `.all`). That is confirmed against the
+  framework documentation, not on a macOS 13 machine; smoke-test the
+  toolbar on Ventura before release.

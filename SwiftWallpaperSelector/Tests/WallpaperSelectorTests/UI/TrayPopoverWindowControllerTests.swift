@@ -152,8 +152,21 @@ final class TrayPopoverWindowControllerTests: XCTestCase {
         )
         XCTAssertEqual(
             TrayPopoverWindowController.height(forContentHeight: 2000, in: screenFrame),
-            TrayPopoverWindowController.preferredMaximumHeight,
+            600,
             "A content taller than the preferred maximum is capped there"
+        )
+        XCTAssertEqual(
+            TrayPopoverWindowController.height(
+                forContentHeight: 2000,
+                in: CGRect(x: 0, y: 0, width: 1920, height: 500)
+            ),
+            500,
+            "A display shorter than the preferred maximum binds instead"
+        )
+        XCTAssertEqual(
+            TrayPopoverWindowController.height(forContentHeight: 300, in: screenFrame),
+            300,
+            "Content that shrank back under the cap keeps its smaller height"
         )
     }
 

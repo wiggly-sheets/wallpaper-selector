@@ -22,7 +22,7 @@ struct PickerWindow: View {
                         .font(.title3)
                         .fontWeight(.medium)
                     if !settingsViewModel.folderPaths.isEmpty {
-                        Text(searchText.isEmpty ? "\(imageCount) images" : "\(displayedImages.count) of \(imageCount) images")
+                        Text(searchQuery.isEmpty ? "\(imageCount) images" : "\(displayedImages.count) of \(imageCount) images")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -165,7 +165,7 @@ struct PickerWindow: View {
                                 Image(systemName: "magnifyingglass")
                                     .font(.system(size: 40))
                                     .foregroundColor(.secondary)
-                                Text("No wallpapers match \"\(searchText)\"")
+                                Text("No wallpapers match \"\(searchQuery)\"")
                                     .font(.title2)
                                 Text("Try a different search.")
                                     .multilineTextAlignment(.center)
@@ -271,6 +271,10 @@ struct PickerWindow: View {
             // Files can be added or removed while the window is closed.
             appState.refreshImagesFromDisk()
         }
+        .onChange(of: settingsViewModel.activeThemeID) { _ in
+            // A filter typed for one theme must not greet another theme.
+            searchText = ""
+        }
     }
 
 
@@ -289,10 +293,22 @@ struct PickerWindow: View {
         appState.currentThemeImages.count
     }
 
+    private var searchQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var displayedImages: [URL] {
-        guard !searchText.isEmpty else { return appState.currentThemeImages }
-        return appState.currentThemeImages.filter {
-            $0.lastPathComponent.localizedCaseInsensitiveContains(searchText)
+        Self.filterImages(appState.currentThemeImages, query: searchQuery)
+    }
+
+    /// The search matches file names the way Finder does: case- and
+    /// diacritic-insensitive, so "cafe" finds "café.jpg". A blank query
+    /// (including whitespace-only) shows everything.
+    static func filterImages(_ urls: [URL], query: String) -> [URL] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return urls }
+        return urls.filter {
+            $0.lastPathComponent.localizedStandardContains(query)
         }
     }
 }

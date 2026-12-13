@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   badge contrasts with any accent color.
 - Deleting a theme from Settings asks for confirmation first, like the
   Themes window does.
+- Picker search matches like Finder (case- and diacritic-insensitive) and
+  clears when the theme changes. The current-wallpaper badge now contrasts
+  with light accents such as orange as well.
 
 ## [1.1.1] - 2026-11-23
 

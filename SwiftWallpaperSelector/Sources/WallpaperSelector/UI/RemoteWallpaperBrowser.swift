@@ -49,6 +49,15 @@ struct RemoteWallpaperBrowser: View {
 
             content
                 .frame(minHeight: 240, maxHeight: 560)
+
+            // Outside the capped frame: a long grid must not squeeze the
+            // error row out of the sheet.
+            if let errorMessage = remoteViewModel.remoteWallpaperError {
+                ErrorRow(message: errorMessage)
+                    .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .bottom])
+            }
         }
         .frame(width: 760)
         .onAppear {
@@ -79,13 +88,6 @@ struct RemoteWallpaperBrowser: View {
                 }
                 .padding()
             }
-        }
-
-        if let errorMessage = remoteViewModel.remoteWallpaperError {
-            ErrorRow(message: errorMessage)
-                .font(.caption)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding([.horizontal, .bottom])
         }
     }
 

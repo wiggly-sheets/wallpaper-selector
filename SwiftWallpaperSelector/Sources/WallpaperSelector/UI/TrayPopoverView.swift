@@ -162,7 +162,6 @@ struct TrayPopoverView: View {
                         TrayWallpaperTile(
                             url: url,
                             isCurrent: url.path == viewModel.currentWallpaperPath,
-                            isSetDisabled: viewModel.isBusy,
                             select: { viewModel.selectWallpaper(url) }
                         )
                     }
@@ -237,7 +236,6 @@ struct TrayPopoverView: View {
 private struct TrayWallpaperTile: View {
     let url: URL
     let isCurrent: Bool
-    let isSetDisabled: Bool
     let select: () -> Void
 
     var body: some View {
@@ -265,8 +263,10 @@ private struct TrayWallpaperTile: View {
         .buttonStyle(.plain)
         .contextMenu {
             if !isCurrent {
+                // No busy disabling here: a tap while a rotation is busy
+                // queues the pick instead, so the menu item stays available
+                // exactly like the tile itself.
                 Button("Set as Wallpaper", action: select)
-                    .disabled(isSetDisabled)
             }
             Button("Reveal in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([url])

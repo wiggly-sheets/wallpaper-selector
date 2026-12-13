@@ -349,18 +349,6 @@ struct SettingsView: View {
                         .accessibilityLabel("Remove theme \(theme.displayName)")
                     }
                 }
-                .onDelete { indexSet in
-                    // The settings publish synchronously, so the array shrinks
-                    // while the rows are removed. Work on a snapshot.
-                    let themes = indexSet.compactMap { index in
-                        viewModel.themes.indices.contains(index)
-                            ? viewModel.themes[index]
-                            : nil
-                    }
-                    for theme in themes {
-                        viewModel.removeTheme(id: theme.id)
-                    }
-                }
             }
 
             Button {

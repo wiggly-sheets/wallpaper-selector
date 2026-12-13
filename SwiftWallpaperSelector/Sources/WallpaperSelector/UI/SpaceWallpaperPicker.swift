@@ -118,7 +118,7 @@ struct SpaceWallpaperPicker: View {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.title3)
                             .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, Color.accentColor)
+                            .foregroundStyle(Color.onAccent, Color.accentColor)
                             .padding(5)
                     }
                 }
