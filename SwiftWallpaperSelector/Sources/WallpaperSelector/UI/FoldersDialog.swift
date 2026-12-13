@@ -47,6 +47,8 @@ struct FoldersDialog: View {
                                 .foregroundColor(.red)
                         }
                         .buttonStyle(.borderless)
+                        .help("Remove folder")
+                        .accessibilityLabel("Remove folder \(path)")
                     }
                     .padding(.vertical, 4)
                 }

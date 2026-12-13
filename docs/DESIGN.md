@@ -83,16 +83,16 @@ nothing focused and nothing disabled without a reason on screen.
   swiftinterface), so no wrapper pretends to apply them. Sheet height
   fits content by construction instead: fixed heights were removed and
   lists carry a height cap so they scroll rather than grow.
-- The Browse sheet (760×540) and the Space wallpaper popover
-  (560×420) keep fixed frames. Both are scroll surfaces whose sheet
-  would collapse without a height; revisit if a fitting API ships.
+- The Browse sheet and the Space wallpaper popover size to their
+  content: fixed width, and the scrolling grid carries a height cap
+  (560 / 420 pt) with a floor so an empty state does not collapse.
 - The Settings window keeps its 760 pt minimum. The detail column
   alone is 520 pt; the rest is the sidebar the hosted window needs.
-- The current-wallpaper badge in the popover tile keeps a white glyph
-  on the accent colour. No on-accent token exists in the app today;
-  adding one is a separate change.
-- The popover keeps nested scroll views (body scroll plus the grid's
-  own capped scroll). Removing the outer one breaks the short-display
-  clamp: SwiftUI forces the window back to the stack's ideal height,
-  and the clamp test fails. The grid scroll wins under the cursor;
-  the body scroll is the fallback when the window is clamped.
+- The popover has one scrolling body. The window height is capped at
+  600 pt (`TrayPopoverWindowController.preferredMaximumHeight`) and by
+  the display; past that, the body scrolls. The scroll-view root is
+  load-bearing: it lets the window clamp below the content's ideal
+  height on a short display, which a plain stack would not.
+- Badges that sit on the accent color draw their glyph in
+  `Color.onAccent`, which follows the accent's luminance, so a light
+  accent never takes a white glyph (or the reverse).

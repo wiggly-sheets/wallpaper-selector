@@ -189,10 +189,11 @@ struct PickerWindow: View {
                                                     VStack {
                                                         HStack {
                                                             Spacer()
-                                                            Image(systemName: "checkmark.circle.fill")
-                                                                .font(.title3)
-                                                                .foregroundColor(Color.accentColor)
-                                                                .glassBadgeBackground()
+                                                            Image(systemName: "checkmark")
+                                                                .font(.system(size: 11, weight: .bold))
+                                                                .foregroundStyle(Color.onAccent)
+                                                                .frame(width: 20, height: 20)
+                                                                .background(Circle().fill(Color.accentColor))
                                                                 .padding(4)
                                                         }
                                                         Spacer()

@@ -249,9 +249,8 @@ struct AddThemeView: View {
                     }
 
                     if let lightProblem {
-                        Text(lightProblem)
+                        ErrorRow(message: lightProblem)
                             .font(.caption)
-                            .foregroundColor(.red)
                     }
 
                     HStack {
@@ -263,9 +262,8 @@ struct AddThemeView: View {
                     }
 
                     if let darkProblem {
-                        Text(darkProblem)
+                        ErrorRow(message: darkProblem)
                             .font(.caption)
-                            .foregroundColor(.red)
                     }
                 }
             }
@@ -376,9 +374,8 @@ struct EditThemeView: View {
                     }
 
                     if let lightProblem {
-                        Text(lightProblem)
+                        ErrorRow(message: lightProblem)
                             .font(.caption)
-                            .foregroundColor(.red)
                     }
 
                     HStack {
@@ -390,9 +387,8 @@ struct EditThemeView: View {
                     }
 
                     if let darkProblem {
-                        Text(darkProblem)
+                        ErrorRow(message: darkProblem)
                             .font(.caption)
-                            .foregroundColor(.red)
                     }
                 }
             }

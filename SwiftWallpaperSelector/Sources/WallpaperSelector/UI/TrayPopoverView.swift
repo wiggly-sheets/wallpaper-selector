@@ -141,9 +141,10 @@ struct TrayPopoverView: View {
 
     private var gridView: some View {
         let images = viewModel.displayedImages
-        // The grid scrolls in its own area, so a long list of wallpapers
-        // does not make the popover taller than it has to be.
-        return ScrollView {
+        // The grid is part of the one scrolling body, so the popover has a
+        // single scroll area; the window height is capped instead (see
+        // TrayPopoverWindowController.preferredMaximumHeight).
+        return Group {
             if images.isEmpty {
                 Text(viewModel.showsRecentOnly
                      ? "No recent wallpapers yet."
@@ -169,7 +170,6 @@ struct TrayPopoverView: View {
                 .padding(4)
             }
         }
-        .frame(maxHeight: 300)
     }
 
 
@@ -250,7 +250,7 @@ private struct TrayWallpaperTile: View {
                         if isCurrent {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 14))
-                                .foregroundStyle(.white, Color.accentColor)
+                                .foregroundStyle(Color.onAccent, Color.accentColor)
                                 .padding(4)
                         }
                     }

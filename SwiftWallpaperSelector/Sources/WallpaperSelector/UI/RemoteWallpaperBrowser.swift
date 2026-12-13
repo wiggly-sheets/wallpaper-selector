@@ -48,8 +48,9 @@ struct RemoteWallpaperBrowser: View {
             .divider()
 
             content
+                .frame(minHeight: 240, maxHeight: 560)
         }
-        .frame(width: 760, height: 540)
+        .frame(width: 760)
         .onAppear {
             // The list is loaded again when the sheet opens: the source may
             // offer other wallpapers by then.
@@ -81,10 +82,8 @@ struct RemoteWallpaperBrowser: View {
         }
 
         if let errorMessage = remoteViewModel.remoteWallpaperError {
-            Text(errorMessage)
+            ErrorRow(message: errorMessage)
                 .font(.caption)
-                .foregroundStyle(.red)
-                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding([.horizontal, .bottom])
         }

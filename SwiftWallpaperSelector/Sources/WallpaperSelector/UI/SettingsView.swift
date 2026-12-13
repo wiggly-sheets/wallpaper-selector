@@ -19,6 +19,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingAddFolder = false
     @State private var showingAddTheme = false
+    @State private var themeToDeleteID: String?
+    @State private var showingDeleteThemeAlert = false
     @State private var showingRemoteBrowser = false
     @State private var selectedCategory: SettingsCategory = .general
     @State private var recordingShortcutID: String?
@@ -336,7 +338,8 @@ struct SettingsView: View {
                         }
                         Spacer(minLength: 8)
                         Button {
-                            viewModel.removeTheme(id: theme.id)
+                            themeToDeleteID = theme.id
+                            showingDeleteThemeAlert = true
                         } label: {
                             Image(systemName: "trash")
                         }
@@ -368,6 +371,21 @@ struct SettingsView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Add theme button")
+        }
+        .alert("Delete Theme?", isPresented: $showingDeleteThemeAlert) {
+            Button("Cancel", role: .cancel) { }
+            Button("Delete", role: .destructive) {
+                if let id = themeToDeleteID {
+                    viewModel.removeTheme(id: id)
+                }
+            }
+        } message: {
+            if let id = themeToDeleteID,
+               let theme = viewModel.themes.first(where: { $0.id == id }) {
+                Text("Are you sure you want to delete the theme \(theme.displayName)?")
+            } else {
+                Text("Are you sure you want to delete this theme?")
+            }
         }
     }
 

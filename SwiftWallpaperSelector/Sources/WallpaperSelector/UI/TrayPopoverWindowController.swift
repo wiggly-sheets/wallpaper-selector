@@ -22,6 +22,9 @@ final class TrayPopoverWindowController: NSWindowController {
     /// The corner radius of the glass surface of the popover.
     static let popoverCornerRadius: CGFloat = 16
 
+    /// The tallest the popover grows before its content scrolls instead.
+    static let preferredMaximumHeight: CGFloat = 600
+
     private var statusItem: NSStatusItem?
 
     private var viewModel: TrayPopoverViewModel?
@@ -165,9 +168,9 @@ final class TrayPopoverWindowController: NSWindowController {
     }
 
     /// The height of the popover: the height of its content, capped by the
-    /// visible frame of the display.
+    /// preferred maximum and by the visible frame of the display.
     static func height(forContentHeight contentHeight: CGFloat, in screenFrame: CGRect) -> CGFloat {
-        min(contentHeight, screenFrame.height)
+        min(contentHeight, screenFrame.height, preferredMaximumHeight)
     }
 
     /// Sizes the window to its content and places it inside the visible

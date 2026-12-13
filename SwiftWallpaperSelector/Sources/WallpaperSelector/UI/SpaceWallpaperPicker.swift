@@ -71,8 +71,9 @@ struct SpaceWallpaperPicker: View {
                     }
                     .padding(16)
                 }
+                .frame(minHeight: 160, maxHeight: 420)
             }
-            .frame(width: 560, height: 420)
+            .frame(width: 560)
         }
     }
 

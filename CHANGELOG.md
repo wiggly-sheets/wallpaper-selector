@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out to the Finder.
 - Sheets size to their content instead of a fixed height, and the menu bar
   menu no longer mixes icon and text items.
+- The preview popover scrolls as one area and stops growing at 600 pt
+  tall instead of reaching the top of the screen. The Browse sheet and
+  the Space picker size to their content, and the current-wallpaper
+  badge contrasts with any accent color.
+- Deleting a theme from Settings asks for confirmation first, like the
+  Themes window does.
 
 ## [1.1.1] - 2026-11-23
 

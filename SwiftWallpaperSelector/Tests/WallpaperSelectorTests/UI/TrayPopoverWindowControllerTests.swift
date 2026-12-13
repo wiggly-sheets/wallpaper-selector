@@ -140,8 +140,8 @@ final class TrayPopoverWindowControllerTests: XCTestCase {
         )
     }
 
-    /// The height of the popover is capped by the visible frame of the
-    /// display.
+    /// The height of the popover is capped by the preferred maximum and
+    /// by the visible frame of the display.
     func testTheHeightIsCappedByTheVisibleFrame() {
         let screenFrame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
 
@@ -152,8 +152,8 @@ final class TrayPopoverWindowControllerTests: XCTestCase {
         )
         XCTAssertEqual(
             TrayPopoverWindowController.height(forContentHeight: 2000, in: screenFrame),
-            1080,
-            "A content that is taller than the display is clamped to the display"
+            TrayPopoverWindowController.preferredMaximumHeight,
+            "A content taller than the preferred maximum is capped there"
         )
     }
 

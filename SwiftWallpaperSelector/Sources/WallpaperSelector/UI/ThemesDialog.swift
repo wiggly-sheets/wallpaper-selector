@@ -89,6 +89,8 @@ struct ThemesDialog: View {
                                     .foregroundColor(.red)
                             }
                             .buttonStyle(.borderless)
+                            .help("Delete theme")
+                            .accessibilityLabel("Delete theme \(theme.displayName)")
                         }
                         .contentShape(Rectangle())
                     }
