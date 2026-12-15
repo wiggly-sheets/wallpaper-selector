@@ -372,7 +372,7 @@ Useful commands:
 ```bash
 make app                          # dist/Wallpaper Selector-arm64.app and -x86_64.app
 make verify                       # architecture, SDK, version and signature of both bundles
-make install                      # ~/Applications/Wallpaper Selector.app
+make install                      # /Applications/Wallpaper Selector.app
 make release-artifacts VERSION=1.0.0
 make release-notes VERSION=1.0.0  # preview the changelog section
 make release VERSION=1.0.0        # bump, test, build, verify, commit and tag

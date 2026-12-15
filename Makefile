@@ -21,7 +21,7 @@ INTEL_SCRATCH := .build/$(INTEL_ARCH)
 ARCHS := $(ARM_ARCH) $(INTEL_ARCH)
 ARM_BUNDLE := $(DIST_DIR)/$(APP_NAME)-$(ARM_ARCH).app
 INTEL_BUNDLE := $(DIST_DIR)/$(APP_NAME)-$(INTEL_ARCH).app
-INSTALL_DIR ?= $(HOME)/Applications
+INSTALL_DIR ?= /Applications
 INSTALL_APP := $(INSTALL_DIR)/$(APP_NAME).app
 RELEASE_DIR := release
 ARM_DMG := $(RELEASE_DIR)/$(PRODUCT_NAME)-$(VERSION)-$(ARM_ARCH).dmg
@@ -79,7 +79,7 @@ help:
 		'  release-artifacts     Build both disk images and release/checksums.txt, then verify it.' \
 		'  release-notes VERSION=x.y.z  Print the changelog section of a version.' \
 		'  release VERSION=x.y.z  Bump the changelog, test, build, verify, commit and tag.' \
-		'  install               Copy the host architecture bundle into ~/Applications.' \
+		'  install               Copy the host architecture bundle into /Applications.' \
 		'  run                   Install the host architecture bundle and launch it.' \
 		'  clean                 Remove .build/, dist/ and release/.' \
 		'' \
